@@ -1,0 +1,6 @@
+{
+  "name": "BabyPurchases",
+  "description": "Личный органайзер планируемых и фактических покупок для ребенка с фото, категориями и пересчетом валют.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

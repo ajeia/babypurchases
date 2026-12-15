@@ -1,0 +1,2493 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowUpDown,
+  LayoutGrid,
+  Menu,
+  MessageSquareText,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  ShoppingBag,
+  SlidersHorizontal,
+  Sparkles,
+  Undo2,
+  X,
+} from 'lucide-react';
+import { CategoryDrawer } from './components/CategoryDrawer';
+import {
+  countActiveFilters,
+  EMPTY_FILTER,
+  FilterSheet,
+  SortSheet,
+} from './components/FilterSortSheets';
+import { OtherTabView, OtherTool } from './components/OtherTabView';
+import { PhotoLightbox } from './components/PhotoLightbox';
+import { PurchaseRow } from './components/PurchaseRow';
+import { PurchaseSheet } from './components/PurchaseSheet';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import {
+  OtherSettingsSection,
+  ParsedBackupPayload,
+  PurchasesSettingsSection,
+  SettingsView,
+} from './components/SettingsView';
+import { TodoEditorModal } from './components/TodoEditorModal';
+import {
+  clearTrashStore,
+  createId,
+  DEFAULT_HOSPITAL_LISTS,
+  DEFAULT_SETTINGS,
+  DEFAULT_TODO_LISTS,
+  deleteHospitalItem,
+  deleteHospitalItemsBatch,
+  deleteNoteItem,
+  deletePurchaseItem,
+  deleteTodoItem,
+  deleteTodoItemsBatch,
+  deleteTrashEntry,
+  loadAllData,
+  replaceAllData,
+  saveHospitalItem,
+  saveHospitalItemsBatch,
+  saveNoteItem,
+  savePurchaseItem,
+  saveSettings,
+  saveTodoItem,
+  saveTodoItemsBatch,
+  saveTrashEntriesBatch,
+  saveTrashEntry,
+  sortSizeChart,
+} from './db/storage';
+import {
+  AppSettings,
+  FilterState,
+  HospitalCountry,
+  HospitalItem,
+  HospitalListConfig,
+  MainTab,
+  NoteItem,
+  PurchaseItem,
+  SortConfig,
+  TodoItem,
+  TodoListConfig,
+  TodoListId,
+  TrashEntry,
+} from './types';
+import { convertFromRub, convertToRub, formatMoney } from './utils/currency';
+import { getItemPhotos } from './utils/image';
+import { useBackLayer } from './utils/backNavigation';
+import {
+  advanceDeadlineIso,
+  formatShortDateLabel,
+  getLocalTodayIso,
+} from './utils/todoRecurrence';
+
+export default function App() {
+  const [isLoaded, setIsLoaded] = useState(false);
+  const [items, setItems] = useState<PurchaseItem[]>([]);
+  const [todos, setTodos] = useState<TodoItem[]>([]);
+  const [hospitalItems, setHospitalItems] = useState<HospitalItem[]>([]);
+  const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [trash, setTrash] = useState<TrashEntry[]>([]);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+
+  // Three main tabs: planned, actual, other
+  const [activeTab, setActiveTab] = useState<MainTab>('planned');
+  const [activeOtherTool, setActiveOtherTool] = useState<OtherTool>('hub');
+
+  // Category drawer selection for both Planned and Actual tabs ('all' or categoryId)
+  const [plannedCategoryId, setPlannedCategoryId] = useState<string | 'all'>('all');
+  const [actualCategoryId, setActualCategoryId] = useState<string | 'all'>('all');
+  const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState(false);
+
+  // Sort & filter state
+  const [sort, setSort] = useState<SortConfig>({ field: 'createdAt', direction: 'desc' });
+  const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER);
+  const [isFilterOpen, setIsFilterOpen] = useState(false);
+  const [isSortOpen, setIsSortOpen] = useState(false);
+
+  // Purchase edit / create sheet & read-only note popup
+  const [isPurchaseSheetOpen, setIsPurchaseSheetOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<PurchaseItem | null>(null);
+  const [viewingNoteItem, setViewingNoteItem] = useState<PurchaseItem | null>(null);
+
+  // Swipe-left delete confirmation dialog
+  const [pendingDeleteItem, setPendingDeleteItem] = useState<PurchaseItem | null>(null);
+
+  // Swipe-to-actual, Archive & Todo completion toasts
+  const [movedToast, setMovedToast] = useState<PurchaseItem | null>(null);
+  const [archivedToast, setArchivedToast] = useState<{
+    item: PurchaseItem;
+    archived: boolean;
+  } | null>(null);
+  const [archivedTodoToast, setArchivedTodoToast] = useState<{
+    todo: TodoItem;
+    archived: boolean;
+  } | null>(null);
+  const [recurredTodoToast, setRecurredTodoToast] = useState<{
+    completedTodo: TodoItem;
+    nextTodo: TodoItem;
+  } | null>(null);
+  const [completedTodoToast, setCompletedTodoToast] = useState<TodoItem | null>(null);
+  const [quickFactTodo, setQuickFactTodo] = useState<TodoItem | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const archiveToastTimerRef = useRef<number | null>(null);
+  const archiveTodoToastTimerRef = useRef<number | null>(null);
+  const recurredTodoToastTimerRef = useRef<number | null>(null);
+  const completedTodoToastTimerRef = useRef<number | null>(null);
+
+  // Photo lightbox
+  const [lightboxItemId, setLightboxItemId] = useState<string | null>(null);
+  const [standalonePhotoPreview, setStandalonePhotoPreview] = useState<{
+    photos: string[];
+    title: string;
+    photoTitles?: string[];
+    initialIndex?: number;
+  } | null>(null);
+
+  // Settings modal (separated between Purchases and Other)
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsMode, setSettingsMode] = useState<'purchases' | 'other'>('purchases');
+  const [purchasesSettingsSection, setPurchasesSettingsSection] =
+    useState<PurchasesSettingsSection>('categories');
+  const [otherSettingsSection, setOtherSettingsSection] =
+    useState<OtherSettingsSection>('sections');
+
+  useEffect(() => {
+    loadAllData().then(
+      ({
+        items: loadedItems,
+        todos: loadedTodos,
+        hospitalItems: loadedHospital,
+        notes: loadedNotes,
+        trash: loadedTrash,
+        settings: loadedSettings,
+      }) => {
+        setItems(loadedItems);
+        setTodos(loadedTodos);
+        setHospitalItems(loadedHospital);
+        setNotes(loadedNotes);
+        setTrash(loadedTrash);
+        setSettings(loadedSettings);
+        setIsLoaded(true);
+      }
+    );
+  }, []);
+
+  const categoryMap = useMemo(() => {
+    return new Map(settings.categories.map((c) => [c.id, c]));
+  }, [settings.categories]);
+
+  const actualItems = useMemo(
+    () =>
+      items.filter(
+        (item) =>
+          item.status === 'actual' && (settings.showArchivedActual || !item.archived)
+      ),
+    [items, settings.showArchivedActual]
+  );
+
+  const plannedItems = useMemo(
+    () => items.filter((item) => item.status === 'planned'),
+    [items]
+  );
+
+  useBackLayer(activeTab === 'other' && activeOtherTool !== 'hub', () =>
+    setActiveOtherTool('hub')
+  );
+  useBackLayer(Boolean(pendingDeleteItem), () => setPendingDeleteItem(null));
+  useBackLayer(Boolean(viewingNoteItem), () => setViewingNoteItem(null));
+
+  const availableSizes = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      const trimmed = item.size?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+  }, [items]);
+
+  const availableMaterials = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      const trimmed = item.material?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [items]);
+
+  const availablePurposes = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      const trimmed = item.purpose?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [items]);
+
+  const availableBrands = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      const trimmed = item.brand?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [items]);
+
+  const availableStores = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of items) {
+      const trimmed = item.store?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [items]);
+
+  useEffect(() => {
+    if (
+      actualCategoryId !== 'all' &&
+      !settings.categories.some((c) => c.id === actualCategoryId)
+    ) {
+      setActualCategoryId('all');
+    }
+    if (
+      plannedCategoryId !== 'all' &&
+      !settings.categories.some((c) => c.id === plannedCategoryId)
+    ) {
+      setPlannedCategoryId('all');
+    }
+  }, [actualCategoryId, plannedCategoryId, settings.categories]);
+
+  const selectedCategoryId =
+    activeTab === 'planned' ? plannedCategoryId : actualCategoryId;
+
+  const setSelectedCategoryId = (id: string | 'all') => {
+    if (activeTab === 'planned') {
+      setPlannedCategoryId(id);
+    } else if (activeTab === 'actual') {
+      setActualCategoryId(id);
+    }
+  };
+
+  const visibleItems = useMemo(() => {
+    if (activeTab === 'other') return [];
+    const base = activeTab === 'planned' ? plannedItems : actualItems;
+
+    const minPrice = filter.minPriceRub.trim()
+      ? Number(filter.minPriceRub.replace(',', '.'))
+      : null;
+    const maxPrice = filter.maxPriceRub.trim()
+      ? Number(filter.maxPriceRub.replace(',', '.'))
+      : null;
+    const searchLower = filter.search.trim().toLowerCase();
+
+    const filtered = base.filter((item) => {
+      if (selectedCategoryId !== 'all') {
+        if (item.categoryId !== selectedCategoryId) return false;
+      }
+
+      if (
+        selectedCategoryId === 'all' &&
+        filter.categoryIds.length > 0 &&
+        !filter.categoryIds.includes(item.categoryId)
+      ) {
+        return false;
+      }
+
+      if (
+        filter.currencyCodes.length > 0 &&
+        !filter.currencyCodes.includes(item.currencyCode)
+      ) {
+        return false;
+      }
+
+      if (
+        filter.sizes.length > 0 &&
+        (!item.size || !filter.sizes.includes(item.size.trim()))
+      ) {
+        return false;
+      }
+
+      if (
+        filter.materials.length > 0 &&
+        (!item.material || !filter.materials.includes(item.material.trim()))
+      ) {
+        return false;
+      }
+
+      if (
+        (filter.purposes?.length || 0) > 0 &&
+        (!item.purpose || !filter.purposes.includes(item.purpose.trim()))
+      ) {
+        return false;
+      }
+
+      if (
+        filter.brands.length > 0 &&
+        (!item.brand || !filter.brands.includes(item.brand.trim()))
+      ) {
+        return false;
+      }
+
+      if (
+        filter.stores.length > 0 &&
+        (!item.store || !filter.stores.includes(item.store.trim()))
+      ) {
+        return false;
+      }
+
+      if (searchLower) {
+        const hay = `${item.title} ${item.size || ''} ${item.quantity || ''} ${item.material || ''} ${item.purpose || ''} ${item.brand || ''} ${item.store || ''} ${item.ageLabel || ''} ${item.note || ''}`.toLowerCase();
+        if (!hay.includes(searchLower)) return false;
+      }
+
+      if (filter.onlyWithPhoto && getItemPhotos(item).length === 0) return false;
+      if (filter.onlyWithLink && !item.link) return false;
+      if (filter.onlyWithPrice && (item.price === null || item.price <= 0)) return false;
+      if (filter.onlyWithAttachments && (!item.attachments || item.attachments.length === 0)) {
+        return false;
+      }
+
+      if (minPrice !== null && !Number.isNaN(minPrice)) {
+        const rub = convertToRub(item.price, item.currencyCode, settings.currencies);
+        if (rub === null || rub < minPrice) return false;
+      }
+      if (maxPrice !== null && !Number.isNaN(maxPrice)) {
+        const rub = convertToRub(item.price, item.currencyCode, settings.currencies);
+        if (rub === null || rub > maxPrice) return false;
+      }
+
+      if (filter.minAgeMonths !== null) {
+        if (item.ageMonths === null || item.ageMonths < filter.minAgeMonths) return false;
+      }
+      if (filter.maxAgeMonths !== null) {
+        if (item.ageMonths === null || item.ageMonths > filter.maxAgeMonths) return false;
+      }
+
+      if (filter.minRating !== null) {
+        if (item.rating === undefined || item.rating < filter.minRating) return false;
+      }
+
+      return true;
+    });
+
+    const dir = sort.direction === 'asc' ? 1 : -1;
+
+    return [...filtered].sort((a, b) => {
+      switch (sort.field) {
+        case 'title':
+          return a.title.localeCompare(b.title, 'ru') * dir;
+        case 'priceRub': {
+          const rubA = convertToRub(a.price, a.currencyCode, settings.currencies);
+          const rubB = convertToRub(b.price, b.currencyCode, settings.currencies);
+          if (rubA === null && rubB === null) return 0;
+          if (rubA === null) return 1;
+          if (rubB === null) return -1;
+          return (rubA - rubB) * dir;
+        }
+        case 'category': {
+          const nameA = categoryMap.get(a.categoryId)?.name || '';
+          const nameB = categoryMap.get(b.categoryId)?.name || '';
+          return nameA.localeCompare(nameB, 'ru') * dir;
+        }
+        case 'size': {
+          const sizeA = a.size?.trim() || '';
+          const sizeB = b.size?.trim() || '';
+          if (!sizeA && !sizeB) return 0;
+          if (!sizeA) return 1;
+          if (!sizeB) return -1;
+          return sizeA.localeCompare(sizeB, 'ru', { numeric: true }) * dir;
+        }
+        case 'quantity': {
+          const qtyA = a.quantity?.trim() || '';
+          const qtyB = b.quantity?.trim() || '';
+          if (!qtyA && !qtyB) return 0;
+          if (!qtyA) return 1;
+          if (!qtyB) return -1;
+          return qtyA.localeCompare(qtyB, 'ru', { numeric: true }) * dir;
+        }
+        case 'material': {
+          const matA = a.material?.trim() || '';
+          const matB = b.material?.trim() || '';
+          if (!matA && !matB) return 0;
+          if (!matA) return 1;
+          if (!matB) return -1;
+          return matA.localeCompare(matB, 'ru') * dir;
+        }
+        case 'purpose': {
+          const purA = a.purpose?.trim() || '';
+          const purB = b.purpose?.trim() || '';
+          if (!purA && !purB) return 0;
+          if (!purA) return 1;
+          if (!purB) return -1;
+          return purA.localeCompare(purB, 'ru') * dir;
+        }
+        case 'brand': {
+          const brandA = a.brand?.trim() || '';
+          const brandB = b.brand?.trim() || '';
+          if (!brandA && !brandB) return 0;
+          if (!brandA) return 1;
+          if (!brandB) return -1;
+          return brandA.localeCompare(brandB, 'ru') * dir;
+        }
+        case 'store': {
+          const storeA = a.store?.trim() || '';
+          const storeB = b.store?.trim() || '';
+          if (!storeA && !storeB) return 0;
+          if (!storeA) return 1;
+          if (!storeB) return -1;
+          return storeA.localeCompare(storeB, 'ru') * dir;
+        }
+        case 'ageMonths': {
+          if (a.ageMonths === null && b.ageMonths === null) return 0;
+          if (a.ageMonths === null) return 1;
+          if (b.ageMonths === null) return -1;
+          return (a.ageMonths - b.ageMonths) * dir;
+        }
+        case 'rating': {
+          const rA = a.rating ?? null;
+          const rB = b.rating ?? null;
+          if (rA === null && rB === null) return 0;
+          if (rA === null) return 1;
+          if (rB === null) return -1;
+          return (rA - rB) * dir;
+        }
+        case 'hasPhoto':
+          return (
+            ((getItemPhotos(a).length > 0 ? 1 : 0) -
+              (getItemPhotos(b).length > 0 ? 1 : 0)) *
+            dir
+          );
+        case 'hasLink':
+          return ((a.link ? 1 : 0) - (b.link ? 1 : 0)) * dir;
+        case 'hasAttachments':
+          return (
+            ((a.attachments && a.attachments.length > 0 ? 1 : 0) -
+              (b.attachments && b.attachments.length > 0 ? 1 : 0)) *
+            dir
+          );
+        case 'createdAt':
+        default:
+          return (a.createdAt - b.createdAt) * dir;
+      }
+    });
+  }, [
+    activeTab,
+    plannedItems,
+    actualItems,
+    selectedCategoryId,
+    filter,
+    sort,
+    settings.currencies,
+    categoryMap,
+  ]);
+
+  const totalRub = useMemo(() => {
+    return visibleItems.reduce((sum, item) => {
+      const rub = convertToRub(item.price, item.currencyCode, settings.currencies);
+      return sum + (rub ?? 0);
+    }, 0);
+  }, [visibleItems, settings.currencies]);
+
+  const secondaryCurrency = useMemo(() => {
+    return (
+      settings.currencies.find((c) => c.code === settings.secondaryCurrencyForRub) ??
+      settings.currencies.find((c) => c.code === 'THB') ??
+      settings.currencies.find((c) => c.code !== 'RUB')
+    );
+  }, [settings.currencies, settings.secondaryCurrencyForRub]);
+
+  const totalSecondary = useMemo(() => {
+    if (!secondaryCurrency || totalRub <= 0) return null;
+    return convertFromRub(totalRub, secondaryCurrency.code, settings.currencies);
+  }, [totalRub, secondaryCurrency, settings.currencies]);
+
+  const handleSavePurchase = async (
+    draft: Omit<PurchaseItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
+  ) => {
+    const nextItem: PurchaseItem = {
+      ...draft,
+      id: draft.id || createId('item'),
+      createdAt: draft.createdAt || Date.now(),
+    };
+    await savePurchaseItem(nextItem);
+    setItems((prev) => {
+      const exists = prev.some((i) => i.id === nextItem.id);
+      return exists
+        ? prev.map((i) => (i.id === nextItem.id ? nextItem : i))
+        : [nextItem, ...prev];
+    });
+  };
+
+  const handleMoveToActual = async (item: PurchaseItem) => {
+    const updated: PurchaseItem = {
+      ...item,
+      status: 'actual',
+      purchasedAt: item.purchasedAt ?? Date.now(),
+    };
+    await savePurchaseItem(updated);
+    setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setMovedToast(item);
+    toastTimerRef.current = window.setTimeout(() => {
+      setMovedToast(null);
+    }, 4000);
+  };
+
+  const handleUndoMoveToActual = async () => {
+    if (!movedToast) return;
+    const restored: PurchaseItem = {
+      ...movedToast,
+      status: 'planned',
+      purchasedAt: undefined,
+    };
+    await savePurchaseItem(restored);
+    setItems((prev) => prev.map((i) => (i.id === restored.id ? restored : i)));
+    setMovedToast(null);
+    if (toastTimerRef.current) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+  };
+
+  const handleToggleArchivePurchase = async (item: PurchaseItem) => {
+    const nextArchived = !item.archived;
+    const updated: PurchaseItem = {
+      ...item,
+      archived: nextArchived || undefined,
+      archivedAt: nextArchived ? Date.now() : undefined,
+    };
+    await savePurchaseItem(updated);
+    setItems((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+
+    if (archiveToastTimerRef.current) {
+      window.clearTimeout(archiveToastTimerRef.current);
+    }
+    setArchivedToast({ item: updated, archived: nextArchived });
+    archiveToastTimerRef.current = window.setTimeout(() => {
+      setArchivedToast(null);
+    }, 4000);
+  };
+
+  const handleUndoArchiveToast = async () => {
+    if (!archivedToast) return;
+    const target = archivedToast.item;
+    const prevArchived = !archivedToast.archived;
+    const restored: PurchaseItem = {
+      ...target,
+      archived: prevArchived || undefined,
+      archivedAt: prevArchived ? target.archivedAt : undefined,
+    };
+    await savePurchaseItem(restored);
+    setItems((prev) => prev.map((i) => (i.id === restored.id ? restored : i)));
+    setArchivedToast(null);
+    if (archiveToastTimerRef.current) {
+      window.clearTimeout(archiveToastTimerRef.current);
+    }
+  };
+
+  const handleDeletePurchase = async (id: string) => {
+    const target = items.find((i) => i.id === id);
+    await deletePurchaseItem(id);
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'purchase',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  const handleConfirmPendingDelete = async () => {
+    if (!pendingDeleteItem) return;
+    const id = pendingDeleteItem.id;
+    setPendingDeleteItem(null);
+    await handleDeletePurchase(id);
+  };
+
+  const handleUpdatePhotosFromLightbox = async (
+    itemId: string,
+    nextPhotos: string[]
+  ) => {
+    const target = items.find((i) => i.id === itemId);
+    if (!target) return;
+    const updated: PurchaseItem = {
+      ...target,
+      photos: nextPhotos.length > 0 ? nextPhotos : undefined,
+      photoDataUrl: nextPhotos[0],
+    };
+    await savePurchaseItem(updated);
+    setItems((prev) => prev.map((i) => (i.id === itemId ? updated : i)));
+  };
+
+  const handleSaveSettings = async (next: AppSettings) => {
+    await saveSettings(next);
+    setSettings(next);
+  };
+
+  const handleImportBackup = async (
+    importMode: 'replace' | 'merge',
+    payload: ParsedBackupPayload
+  ) => {
+    const {
+      items: importedItems,
+      settings: importedSettings = {},
+      todos: importedTodos,
+      hospitalItems: importedHospitalItems,
+      notes: importedNotes,
+      trash: importedTrash,
+    } = payload;
+
+    const hasPurchases = Array.isArray(importedItems);
+    const hasTodos = Array.isArray(importedTodos);
+    const hasHospital = Array.isArray(importedHospitalItems);
+    const hasNotes = Array.isArray(importedNotes);
+    const hasTrash = Array.isArray(importedTrash);
+
+    if (importMode === 'replace') {
+      const normalizedSettings: AppSettings = {
+        ...settings,
+        ...(hasPurchases
+          ? {
+              categories: importedSettings.categories?.length
+                ? importedSettings.categories
+                : DEFAULT_SETTINGS.categories,
+              currencies: importedSettings.currencies?.length
+                ? importedSettings.currencies
+                : DEFAULT_SETTINGS.currencies,
+              sizeChart: Array.isArray(importedSettings.sizeChart)
+                ? sortSizeChart(importedSettings.sizeChart)
+                : DEFAULT_SETTINGS.sizeChart,
+              secondaryCurrencyForRub:
+                importedSettings.secondaryCurrencyForRub ||
+                DEFAULT_SETTINGS.secondaryCurrencyForRub,
+              showArchivedActual: Boolean(importedSettings.showArchivedActual),
+            }
+          : {}),
+        ...(hasTodos
+          ? {
+              showCompletedTodos: Boolean(importedSettings.showCompletedTodos),
+              showArchivedTodos: Boolean(importedSettings.showArchivedTodos),
+              todoStrikethroughDone: importedSettings.todoStrikethroughDone ?? true,
+              todoLists:
+                Array.isArray(importedSettings.todoLists) &&
+                importedSettings.todoLists.length > 0
+                  ? importedSettings.todoLists
+                  : DEFAULT_TODO_LISTS,
+              todoSections: {
+                ...(importedSettings.todoSections || {}),
+              },
+              collapsedTodoSections:
+                importedSettings.collapsedTodoSections &&
+                typeof importedSettings.collapsedTodoSections === 'object'
+                  ? importedSettings.collapsedTodoSections
+                  : {},
+            }
+          : {}),
+        ...(hasHospital
+          ? {
+              hospitalStrikethroughPacked:
+                importedSettings.hospitalStrikethroughPacked ?? true,
+              hospitalLists:
+                Array.isArray(importedSettings.hospitalLists) &&
+                importedSettings.hospitalLists.length > 0
+                  ? importedSettings.hospitalLists
+                  : DEFAULT_HOSPITAL_LISTS,
+              hospitalSections: {
+                ...(importedSettings.hospitalSections || {}),
+              },
+              collapsedHospitalSections:
+                importedSettings.collapsedHospitalSections &&
+                typeof importedSettings.collapsedHospitalSections === 'object'
+                  ? importedSettings.collapsedHospitalSections
+                  : {},
+            }
+          : {}),
+        hiddenOtherTools: Array.isArray(importedSettings.hiddenOtherTools)
+          ? importedSettings.hiddenOtherTools
+          : settings.hiddenOtherTools,
+      };
+      await replaceAllData(
+        hasPurchases ? importedItems : undefined,
+        normalizedSettings,
+        hasTodos ? importedTodos : undefined,
+        hasHospital ? importedHospitalItems : undefined,
+        hasTrash ? importedTrash : undefined,
+        hasNotes ? importedNotes : undefined
+      );
+      if (hasPurchases && importedItems) setItems(importedItems);
+      setSettings(normalizedSettings);
+      if (hasTodos && importedTodos) setTodos(importedTodos);
+      if (hasHospital && importedHospitalItems) {
+        setHospitalItems([...importedHospitalItems].sort((a, b) => a.order - b.order));
+      }
+      if (hasNotes && importedNotes) {
+        setNotes(
+          [...importedNotes].sort((a, b) => {
+            if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+            return b.updatedAt - a.updatedAt;
+          })
+        );
+      }
+      if (hasTrash && importedTrash) {
+        setTrash([...importedTrash].sort((a, b) => b.deletedAt - a.deletedAt));
+      }
+      return;
+    }
+
+    // Merge mode: append non-duplicate items, todos, hospital items, notes, and merge settings catalogs
+    const existingItemIds = new Set(items.map((i) => i.id));
+    const mergedItems = hasPurchases && importedItems
+      ? [...items, ...importedItems.filter((i) => !existingItemIds.has(i.id))]
+      : items;
+
+    const existingTodoIds = new Set(todos.map((t) => t.id));
+    const mergedTodos = hasTodos && importedTodos
+      ? [...todos, ...importedTodos.filter((t) => !existingTodoIds.has(t.id))]
+      : todos;
+
+    const existingHospitalIds = new Set(hospitalItems.map((h) => h.id));
+    const mergedHospitalItems = hasHospital && importedHospitalItems
+      ? [
+          ...hospitalItems,
+          ...importedHospitalItems.filter((h) => !existingHospitalIds.has(h.id)),
+        ].sort((a, b) => a.order - b.order)
+      : hospitalItems;
+
+    const existingNoteIds = new Set(notes.map((n) => n.id));
+    const mergedNotes = hasNotes && importedNotes
+      ? [...notes, ...importedNotes.filter((n) => !existingNoteIds.has(n.id))].sort((a, b) => {
+          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        })
+      : notes;
+
+    const existingTrashIds = new Set(trash.map((tr) => tr.id));
+    const mergedTrash = hasTrash && importedTrash
+      ? [...trash, ...importedTrash.filter((tr) => !existingTrashIds.has(tr.id))].sort(
+          (a, b) => b.deletedAt - a.deletedAt
+        )
+      : trash;
+
+    // Merge categories
+    const catIds = new Set(settings.categories.map((c) => c.id));
+    const mergedCategories = [...settings.categories];
+    for (const c of importedSettings.categories || []) {
+      if (!catIds.has(c.id)) {
+        catIds.add(c.id);
+        mergedCategories.push({ ...c, order: mergedCategories.length });
+      }
+    }
+
+    // Merge currencies
+    const curCodes = new Set(settings.currencies.map((c) => c.code));
+    const mergedCurrencies = [...settings.currencies];
+    for (const cur of importedSettings.currencies || []) {
+      if (!curCodes.has(cur.code)) {
+        curCodes.add(cur.code);
+        mergedCurrencies.push(cur);
+      }
+    }
+
+    // Merge size chart
+    const sizeKeys = new Set(
+      (settings.sizeChart || []).map(
+        (s) => `${s.size.trim().toLowerCase()}::${s.ageLabel.trim().toLowerCase()}`
+      )
+    );
+    const mergedSizeChart = [...(settings.sizeChart || [])];
+    for (const entry of importedSettings.sizeChart || []) {
+      const k = `${entry.size.trim().toLowerCase()}::${entry.ageLabel.trim().toLowerCase()}`;
+      if (!sizeKeys.has(k)) {
+        sizeKeys.add(k);
+        mergedSizeChart.push(entry);
+      }
+    }
+
+    // Merge hospital lists & sections
+    const curLists = settings.hospitalLists?.length
+      ? settings.hospitalLists
+      : DEFAULT_HOSPITAL_LISTS;
+    const listIds = new Set(curLists.map((l) => l.id));
+    const mergedHospitalLists = [...curLists];
+    for (const hl of importedSettings.hospitalLists || []) {
+      if (!listIds.has(hl.id)) {
+        listIds.add(hl.id);
+        mergedHospitalLists.push(hl);
+      }
+    }
+
+    const mergedHospitalSections: Record<string, string[]> = {
+      ...(settings.hospitalSections || {}),
+    };
+    for (const [listId, secs] of Object.entries(importedSettings.hospitalSections || {})) {
+      const curSec = mergedHospitalSections[listId] || [];
+      const seenSec = new Set(curSec);
+      const combined = [...curSec];
+      for (const s of secs) {
+        if (!seenSec.has(s)) {
+          seenSec.add(s);
+          combined.push(s);
+        }
+      }
+      mergedHospitalSections[listId] = combined;
+    }
+
+    // Merge todo lists & sections
+    const curTodoLists = settings.todoLists?.length
+      ? settings.todoLists
+      : DEFAULT_TODO_LISTS;
+    const todoListIds = new Set(curTodoLists.map((l) => l.id));
+    const mergedTodoLists = [...curTodoLists];
+    for (const tl of importedSettings.todoLists || []) {
+      if (!todoListIds.has(tl.id)) {
+        todoListIds.add(tl.id);
+        mergedTodoLists.push(tl);
+      }
+    }
+
+    const mergedTodoSections: Record<string, string[]> = {
+      ...(settings.todoSections || {}),
+    };
+    for (const [listId, secs] of Object.entries(importedSettings.todoSections || {})) {
+      const curSec = mergedTodoSections[listId] || [];
+      const seenSec = new Set(curSec);
+      const combined = [...curSec];
+      for (const s of secs) {
+        if (!seenSec.has(s)) {
+          seenSec.add(s);
+          combined.push(s);
+        }
+      }
+      mergedTodoSections[listId] = combined;
+    }
+
+    const mergedSettings: AppSettings = {
+      ...settings,
+      categories: mergedCategories,
+      currencies: mergedCurrencies,
+      sizeChart: sortSizeChart(mergedSizeChart),
+      hospitalLists: mergedHospitalLists,
+      hospitalSections: mergedHospitalSections,
+      collapsedHospitalSections: {
+        ...(importedSettings.collapsedHospitalSections || {}),
+        ...(settings.collapsedHospitalSections || {}),
+      },
+      todoLists: mergedTodoLists,
+      todoSections: mergedTodoSections,
+      collapsedTodoSections: {
+        ...(importedSettings.collapsedTodoSections || {}),
+        ...(settings.collapsedTodoSections || {}),
+      },
+    };
+
+    await replaceAllData(
+      hasPurchases ? mergedItems : undefined,
+      mergedSettings,
+      hasTodos ? mergedTodos : undefined,
+      hasHospital ? mergedHospitalItems : undefined,
+      hasTrash ? mergedTrash : undefined,
+      hasNotes ? mergedNotes : undefined
+    );
+    setItems(mergedItems);
+    setTodos(mergedTodos);
+    setHospitalItems(mergedHospitalItems);
+    setNotes(mergedNotes);
+    setTrash(mergedTrash);
+    setSettings(mergedSettings);
+  };
+
+  // Todo handlers
+  const handleSaveTodo = async (
+    draft: Omit<TodoItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
+  ) => {
+    const nextTodo: TodoItem = {
+      ...draft,
+      id: draft.id || createId('todo'),
+      createdAt: draft.createdAt || Date.now(),
+      listId: draft.listId || 'short',
+      section: draft.section?.trim() || 'Общее',
+      completedAt: draft.done
+        ? draft.completedAt?.trim() || getLocalTodayIso()
+        : undefined,
+    };
+    await saveTodoItem(nextTodo);
+    setTodos((prev) => {
+      const exists = prev.some((t) => t.id === nextTodo.id);
+      return exists ? prev.map((t) => (t.id === nextTodo.id ? nextTodo : t)) : [nextTodo, ...prev];
+    });
+  };
+
+  const handleToggleTodo = async (id: string) => {
+    const target = todos.find((t) => t.id === id);
+    if (!target) return;
+    const nextDone = !target.done;
+    const updated: TodoItem = {
+      ...target,
+      done: nextDone,
+      completedAt: nextDone ? target.completedAt || getLocalTodayIso() : undefined,
+    };
+
+    if (nextDone && target.recurrence && target.recurrence !== 'none') {
+      const nextDeadline = advanceDeadlineIso(target.deadline, target.recurrence);
+      const nextTodo: TodoItem = {
+        ...target,
+        id: createId('todo'),
+        done: false,
+        completedAt: undefined,
+        actualPrice: undefined,
+        actualCurrencyCode: undefined,
+        archived: undefined,
+        archivedAt: undefined,
+        deadline: nextDeadline,
+        createdAt: Date.now(),
+      };
+      await saveTodoItemsBatch([updated, nextTodo]);
+      setTodos((prev) => [nextTodo, ...prev.map((t) => (t.id === id ? updated : t))]);
+
+      if (recurredTodoToastTimerRef.current) {
+        window.clearTimeout(recurredTodoToastTimerRef.current);
+      }
+      setCompletedTodoToast(null);
+      setRecurredTodoToast({ completedTodo: updated, nextTodo });
+      recurredTodoToastTimerRef.current = window.setTimeout(() => {
+        setRecurredTodoToast(null);
+      }, 4500);
+      return;
+    }
+
+    await saveTodoItem(updated);
+    setTodos((prev) => prev.map((t) => (t.id === id ? updated : t)));
+
+    if (nextDone) {
+      if (completedTodoToastTimerRef.current) {
+        window.clearTimeout(completedTodoToastTimerRef.current);
+      }
+      setCompletedTodoToast(updated);
+      completedTodoToastTimerRef.current = window.setTimeout(() => {
+        setCompletedTodoToast(null);
+      }, 4500);
+    } else if (completedTodoToast?.id === id) {
+      setCompletedTodoToast(null);
+    }
+  };
+
+  const handleUndoRecurredTodo = async () => {
+    if (!recurredTodoToast) return;
+    const { completedTodo, nextTodo } = recurredTodoToast;
+    const reverted: TodoItem = {
+      ...completedTodo,
+      done: false,
+      completedAt: undefined,
+    };
+    await saveTodoItem(reverted);
+    await deleteTodoItem(nextTodo.id);
+    setTodos((prev) =>
+      prev
+        .filter((t) => t.id !== nextTodo.id)
+        .map((t) => (t.id === completedTodo.id ? reverted : t))
+    );
+    setRecurredTodoToast(null);
+    if (recurredTodoToastTimerRef.current) {
+      window.clearTimeout(recurredTodoToastTimerRef.current);
+    }
+  };
+
+  const handleToggleArchiveTodo = async (todo: TodoItem) => {
+    const nextArchived = !todo.archived;
+    const updated: TodoItem = {
+      ...todo,
+      archived: nextArchived || undefined,
+      archivedAt: nextArchived ? Date.now() : undefined,
+    };
+    await saveTodoItem(updated);
+    setTodos((prev) => prev.map((t) => (t.id === todo.id ? updated : t)));
+
+    if (archiveTodoToastTimerRef.current) {
+      window.clearTimeout(archiveTodoToastTimerRef.current);
+    }
+    setArchivedTodoToast({ todo: updated, archived: nextArchived });
+    archiveTodoToastTimerRef.current = window.setTimeout(() => {
+      setArchivedTodoToast(null);
+    }, 4000);
+  };
+
+  const handleUndoArchiveTodoToast = async () => {
+    if (!archivedTodoToast) return;
+    const target = archivedTodoToast.todo;
+    const prevArchived = !archivedTodoToast.archived;
+    const restored: TodoItem = {
+      ...target,
+      archived: prevArchived || undefined,
+      archivedAt: prevArchived ? target.archivedAt : undefined,
+    };
+    await saveTodoItem(restored);
+    setTodos((prev) => prev.map((t) => (t.id === restored.id ? restored : t)));
+    setArchivedTodoToast(null);
+    if (archiveTodoToastTimerRef.current) {
+      window.clearTimeout(archiveTodoToastTimerRef.current);
+    }
+  };
+
+  const handleDeleteTodo = async (id: string) => {
+    const target = todos.find((t) => t.id === id);
+    await deleteTodoItem(id);
+    setTodos((prev) => prev.filter((t) => t.id !== id));
+    if (target) {
+      const listId = target.listId || 'short';
+      const listName = (settings.todoLists || DEFAULT_TODO_LISTS).find(
+        (l) => l.id === listId
+      )?.name;
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'todo',
+        deletedAt: Date.now(),
+        item: target,
+        todoListName: listName,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  const handleToggleShowCompletedTodos = async () => {
+    await handleSaveSettings({
+      ...settings,
+      showCompletedTodos: !settings.showCompletedTodos,
+    });
+  };
+
+  const handleToggleShowArchivedTodos = async () => {
+    await handleSaveSettings({
+      ...settings,
+      showArchivedTodos: !settings.showArchivedTodos,
+    });
+  };
+
+  const handleToggleTodoStrikethroughDone = async () => {
+    await handleSaveSettings({
+      ...settings,
+      todoStrikethroughDone: !(settings.todoStrikethroughDone ?? true),
+    });
+  };
+
+  const handleUpdateTodoLists = async (nextLists: TodoListConfig[]) => {
+    await handleSaveSettings({
+      ...settings,
+      todoLists: nextLists,
+    });
+  };
+
+  const handleDeleteTodoList = async (listId: string) => {
+    const currentLists = settings.todoLists?.length
+      ? settings.todoLists
+      : DEFAULT_TODO_LISTS;
+    if (currentLists.length <= 1) return;
+
+    const listObj = currentLists.find((l) => l.id === listId);
+    let nextLists = currentLists.filter((l) => l.id !== listId);
+    if (nextLists.every((l) => l.hidden) && nextLists[0]) {
+      nextLists = nextLists.map((l, idx) => (idx === 0 ? { ...l, hidden: false } : l));
+    }
+
+    const nextSections = { ...(settings.todoSections || {}) };
+    delete nextSections[listId];
+
+    const nextCollapsed: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(settings.collapsedTodoSections || {})) {
+      if (!k.startsWith(`${listId}::`)) {
+        nextCollapsed[k] = v;
+      }
+    }
+
+    const fallbackId = currentLists[0]?.id || 'short';
+    const itemsInList = todos.filter((t) => (t.listId || fallbackId) === listId);
+    if (itemsInList.length > 0) {
+      const now = Date.now();
+      const entries: TrashEntry[] = itemsInList.map((t) => ({
+        id: createId('trash'),
+        kind: 'todo',
+        deletedAt: now,
+        item: t,
+        todoListName: listObj?.name,
+      }));
+      await saveTrashEntriesBatch(entries);
+      await deleteTodoItemsBatch(itemsInList.map((t) => t.id));
+      setTrash((prev) => [...entries, ...prev]);
+      setTodos((prev) => prev.filter((t) => (t.listId || fallbackId) !== listId));
+    }
+
+    await handleSaveSettings({
+      ...settings,
+      todoLists: nextLists,
+      todoSections: nextSections,
+      collapsedTodoSections: nextCollapsed,
+    });
+  };
+
+  const handleAddTodoList = async (name: string): Promise<TodoListConfig | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const currentLists = settings.todoLists?.length
+      ? settings.todoLists
+      : DEFAULT_TODO_LISTS;
+    const existing = currentLists.find(
+      (l) => l.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) return existing;
+
+    const nextList: TodoListConfig = {
+      id: createId('tlist'),
+      name: trimmed,
+    };
+    const currentSections = settings.todoSections ?? { short: [], long: [] };
+    await handleSaveSettings({
+      ...settings,
+      todoLists: [...currentLists, nextList],
+      todoSections: {
+        ...currentSections,
+        [nextList.id]: [],
+      },
+    });
+    return nextList;
+  };
+
+  const handleAddTodoSection = async (listId: TodoListId, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const currentSections = settings.todoSections ?? { short: [], long: [] };
+    const list = currentSections[listId] || [];
+    if (list.includes(trimmed)) return;
+    await handleSaveSettings({
+      ...settings,
+      todoSections: {
+        ...currentSections,
+        [listId]: [...list, trimmed],
+      },
+    });
+  };
+
+  const handleRenameTodoSection = async (
+    listId: TodoListId,
+    oldName: string,
+    newName: string
+  ) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+
+    const currentSections = settings.todoSections ?? { short: [], long: [] };
+    const list = currentSections[listId] || [];
+    const updatedList: string[] = [];
+    for (const sec of list) {
+      const nextName = sec === oldName ? trimmed : sec;
+      if (!updatedList.includes(nextName)) {
+        updatedList.push(nextName);
+      }
+    }
+    if (!updatedList.includes(trimmed)) {
+      updatedList.push(trimmed);
+    }
+
+    await handleSaveSettings({
+      ...settings,
+      todoSections: {
+        ...currentSections,
+        [listId]: updatedList,
+      },
+    });
+
+    const fallbackId = settings.todoLists?.[0]?.id || 'short';
+    const changedTodos = todos
+      .filter(
+        (t) =>
+          (t.listId || fallbackId) === listId &&
+          (t.section?.trim() || 'Общее') === oldName
+      )
+      .map((t) => ({ ...t, listId: t.listId || listId, section: trimmed }));
+
+    if (changedTodos.length > 0) {
+      await saveTodoItemsBatch(changedTodos);
+      const changedMap = new Map(changedTodos.map((t) => [t.id, t]));
+      setTodos((prev) => prev.map((t) => changedMap.get(t.id) ?? t));
+    }
+  };
+
+  const handleDeleteTodoSection = async (listId: TodoListId, sectionName: string) => {
+    const currentSections = settings.todoSections ?? { short: [], long: [] };
+    const nextSectionsForList = (currentSections[listId] || []).filter(
+      (sec) => sec !== sectionName
+    );
+    const nextCollapsed = { ...(settings.collapsedTodoSections || {}) };
+    delete nextCollapsed[`${listId}::${sectionName}`];
+
+    const fallbackId = settings.todoLists?.[0]?.id || 'short';
+    const itemsInSection = todos.filter(
+      (t) =>
+        (t.listId || fallbackId) === listId &&
+        (t.section?.trim() || 'Общее') === sectionName
+    );
+
+    if (itemsInSection.length > 0) {
+      const listName = (settings.todoLists || DEFAULT_TODO_LISTS).find(
+        (l) => l.id === listId
+      )?.name;
+      const now = Date.now();
+      const entries: TrashEntry[] = itemsInSection.map((t) => ({
+        id: createId('trash'),
+        kind: 'todo',
+        deletedAt: now,
+        item: t,
+        todoListName: listName,
+      }));
+      await saveTrashEntriesBatch(entries);
+      await deleteTodoItemsBatch(itemsInSection.map((t) => t.id));
+      setTrash((prev) => [...entries, ...prev]);
+      const removedIds = new Set(itemsInSection.map((t) => t.id));
+      setTodos((prev) => prev.filter((t) => !removedIds.has(t.id)));
+    }
+
+    await handleSaveSettings({
+      ...settings,
+      todoSections: {
+        ...currentSections,
+        [listId]: nextSectionsForList,
+      },
+      collapsedTodoSections: nextCollapsed,
+    });
+  };
+
+  const handleChangeCollapsedTodoSections = async (
+    nextCollapsed: Record<string, boolean>
+  ) => {
+    await handleSaveSettings({
+      ...settings,
+      collapsedTodoSections: nextCollapsed,
+    });
+  };
+
+  // Hospital checklist handlers
+  const handleToggleHospitalPacked = async (id: string) => {
+    const target = hospitalItems.find((h) => h.id === id);
+    if (!target) return;
+    const currentlyPacked =
+      target.status !== undefined ? target.status === 'packed' : target.packed;
+    const nextPacked = !currentlyPacked;
+    const updated: HospitalItem = {
+      ...target,
+      packed: nextPacked,
+      status: nextPacked ? 'packed' : 'none',
+    };
+    await saveHospitalItem(updated);
+    setHospitalItems((prev) => prev.map((h) => (h.id === id ? updated : h)));
+  };
+
+  const handleSaveHospitalItem = async (
+    draft: Omit<HospitalItem, 'id' | 'order'> & { id?: string; order?: number }
+  ) => {
+    const maxOrder = hospitalItems.reduce((max, i) => Math.max(max, i.order), -1);
+    const next: HospitalItem = {
+      ...draft,
+      country: draft.country ?? 'russia',
+      id: draft.id || createId('hosp'),
+      order: draft.order ?? maxOrder + 1,
+    };
+    await saveHospitalItem(next);
+    setHospitalItems((prev) => {
+      const exists = prev.some((h) => h.id === next.id);
+      const updated = exists
+        ? prev.map((h) => (h.id === next.id ? next : h))
+        : [...prev, next];
+      return updated.sort((a, b) => a.order - b.order);
+    });
+  };
+
+  const handleDeleteHospitalItem = async (id: string) => {
+    const target = hospitalItems.find((h) => h.id === id);
+    await deleteHospitalItem(id);
+    setHospitalItems((prev) => prev.filter((h) => h.id !== id));
+    if (target) {
+      const listName = (settings.hospitalLists || DEFAULT_HOSPITAL_LISTS).find(
+        (l) => l.id === (target.country ?? 'russia')
+      )?.name;
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'hospital',
+        deletedAt: Date.now(),
+        item: target,
+        hospitalListName: listName,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  const handleToggleHospitalStrikethrough = async () => {
+    await handleSaveSettings({
+      ...settings,
+      hospitalStrikethroughPacked: !(settings.hospitalStrikethroughPacked ?? true),
+    });
+  };
+
+  const handleUpdateHospitalLists = async (nextLists: HospitalListConfig[]) => {
+    await handleSaveSettings({
+      ...settings,
+      hospitalLists: nextLists,
+    });
+  };
+
+  const handleDeleteHospitalList = async (listId: string) => {
+    const currentLists = settings.hospitalLists?.length
+      ? settings.hospitalLists
+      : DEFAULT_HOSPITAL_LISTS;
+    if (currentLists.length <= 1) return;
+
+    const listObj = currentLists.find((l) => l.id === listId);
+    let nextLists = currentLists.filter((l) => l.id !== listId);
+    if (nextLists.every((l) => l.hidden) && nextLists[0]) {
+      nextLists = nextLists.map((l, idx) => (idx === 0 ? { ...l, hidden: false } : l));
+    }
+
+    const nextSections = { ...(settings.hospitalSections || {}) };
+    delete nextSections[listId];
+
+    const nextCollapsed: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(settings.collapsedHospitalSections || {})) {
+      if (!k.startsWith(`${listId}::`)) {
+        nextCollapsed[k] = v;
+      }
+    }
+
+    const itemsInList = hospitalItems.filter((h) => (h.country ?? 'russia') === listId);
+    if (itemsInList.length > 0) {
+      const now = Date.now();
+      const entries: TrashEntry[] = itemsInList.map((h) => ({
+        id: createId('trash'),
+        kind: 'hospital',
+        deletedAt: now,
+        item: h,
+        hospitalListName: listObj?.name,
+      }));
+      await saveTrashEntriesBatch(entries);
+      await deleteHospitalItemsBatch(itemsInList.map((h) => h.id));
+      setTrash((prev) => [...entries, ...prev]);
+      setHospitalItems((prev) => prev.filter((h) => (h.country ?? 'russia') !== listId));
+    }
+
+    await handleSaveSettings({
+      ...settings,
+      hospitalLists: nextLists,
+      hospitalSections: nextSections,
+      collapsedHospitalSections: nextCollapsed,
+    });
+  };
+
+  // Notes handlers
+  const handleSaveNote = async (
+    draft: Omit<NoteItem, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextNote: NoteItem = {
+      id: draft.id || createId('note'),
+      title: draft.title,
+      content: draft.content,
+      pinned: draft.pinned || undefined,
+      createdAt: draft.createdAt || now,
+      updatedAt: now,
+    };
+    await saveNoteItem(nextNote);
+    setNotes((prev) => {
+      const exists = prev.some((n) => n.id === nextNote.id);
+      const updated = exists
+        ? prev.map((n) => (n.id === nextNote.id ? nextNote : n))
+        : [nextNote, ...prev];
+      return [...updated].sort((a, b) => {
+        if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+        return b.updatedAt - a.updatedAt;
+      });
+    });
+  };
+
+  const handleDeleteNote = async (id: string) => {
+    const target = notes.find((n) => n.id === id);
+    await deleteNoteItem(id);
+    setNotes((prev) => prev.filter((n) => n.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'note',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  // Trash restore & delete handlers
+  const handleRestoreTrash = async (entryId: string) => {
+    const entry = trash.find((e) => e.id === entryId);
+    if (!entry) return;
+
+    if (entry.kind === 'purchase') {
+      const exists = items.some((i) => i.id === entry.item.id);
+      const restored: PurchaseItem = exists
+        ? { ...entry.item, id: createId('item') }
+        : entry.item;
+      await savePurchaseItem(restored);
+      setItems((prev) => [restored, ...prev]);
+    } else if (entry.kind === 'todo') {
+      const listId = entry.item.listId || 'short';
+      const secName = entry.item.section?.trim() || 'Общее';
+      const currentLists = settings.todoLists?.length
+        ? settings.todoLists
+        : DEFAULT_TODO_LISTS;
+      const listExists = currentLists.some((l) => l.id === listId);
+      const currentSections = { ...(settings.todoSections || {}) };
+      const secList = currentSections[listId] || [];
+      const needsSection = secName && !secList.includes(secName);
+
+      if (!listExists || needsSection) {
+        const nextLists = listExists
+          ? currentLists
+          : [
+              ...currentLists,
+              { id: listId, name: entry.todoListName || 'Восстановленный список' },
+            ];
+        if (needsSection) {
+          currentSections[listId] = [...secList, secName];
+        }
+        await handleSaveSettings({
+          ...settings,
+          todoLists: nextLists,
+          todoSections: currentSections,
+        });
+      }
+
+      const exists = todos.some((t) => t.id === entry.item.id);
+      const restored: TodoItem = exists
+        ? { ...entry.item, id: createId('todo') }
+        : entry.item;
+      await saveTodoItem(restored);
+      setTodos((prev) => [restored, ...prev]);
+    } else if (entry.kind === 'note') {
+      const exists = notes.some((n) => n.id === entry.item.id);
+      const restored: NoteItem = exists
+        ? { ...entry.item, id: createId('note') }
+        : entry.item;
+      await saveNoteItem(restored);
+      setNotes((prev) =>
+        [restored, ...prev].sort((a, b) => {
+          if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
+          return b.updatedAt - a.updatedAt;
+        })
+      );
+    } else if (entry.kind === 'hospital') {
+      const listId = entry.item.country ?? 'russia';
+      const currentLists = settings.hospitalLists?.length
+        ? settings.hospitalLists
+        : DEFAULT_HOSPITAL_LISTS;
+      const listExists = currentLists.some((l) => l.id === listId);
+      const currentSections = { ...(settings.hospitalSections || {}) };
+      const secList = currentSections[listId] || [];
+      const needsSection = entry.item.category && !secList.includes(entry.item.category);
+
+      if (!listExists || needsSection) {
+        const nextLists = listExists
+          ? currentLists
+          : [
+              ...currentLists,
+              { id: listId, name: entry.hospitalListName || 'Восстановленный список' },
+            ];
+        if (needsSection) {
+          currentSections[listId] = [...secList, entry.item.category];
+        }
+        await handleSaveSettings({
+          ...settings,
+          hospitalLists: nextLists,
+          hospitalSections: currentSections,
+        });
+      }
+
+      const exists = hospitalItems.some((h) => h.id === entry.item.id);
+      const restored: HospitalItem = exists
+        ? { ...entry.item, id: createId('hosp') }
+        : entry.item;
+      await saveHospitalItem(restored);
+      setHospitalItems((prev) => [...prev, restored].sort((a, b) => a.order - b.order));
+    }
+
+    await deleteTrashEntry(entryId);
+    setTrash((prev) => prev.filter((e) => e.id !== entryId));
+  };
+
+  const handleDeleteTrashForever = async (entryId: string) => {
+    await deleteTrashEntry(entryId);
+    setTrash((prev) => prev.filter((e) => e.id !== entryId));
+  };
+
+  const handleClearTrash = async () => {
+    await clearTrashStore();
+    setTrash([]);
+  };
+
+  const handleAddHospitalList = async (name: string): Promise<HospitalListConfig | null> => {
+    const trimmed = name.trim();
+    if (!trimmed) return null;
+    const currentLists = settings.hospitalLists?.length
+      ? settings.hospitalLists
+      : DEFAULT_HOSPITAL_LISTS;
+    const existing = currentLists.find(
+      (l) => l.name.trim().toLowerCase() === trimmed.toLowerCase()
+    );
+    if (existing) return existing;
+
+    const nextList: HospitalListConfig = {
+      id: createId('hlist'),
+      name: trimmed,
+    };
+    const currentSections = settings.hospitalSections ?? {
+      russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+      thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+    };
+    await handleSaveSettings({
+      ...settings,
+      hospitalLists: [...currentLists, nextList],
+      hospitalSections: {
+        ...currentSections,
+        [nextList.id]: [],
+      },
+    });
+    return nextList;
+  };
+
+  const handleAddHospitalSection = async (country: HospitalCountry, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const currentSections = settings.hospitalSections ?? {
+      russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+      thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+    };
+    const list = currentSections[country] || [];
+    if (list.includes(trimmed)) return;
+    const nextSettings: AppSettings = {
+      ...settings,
+      hospitalSections: {
+        ...currentSections,
+        [country]: [...list, trimmed],
+      },
+    };
+    await handleSaveSettings(nextSettings);
+  };
+
+  const handleRenameHospitalSection = async (
+    country: HospitalCountry,
+    oldName: string,
+    newName: string
+  ) => {
+    const trimmed = newName.trim();
+    if (!trimmed || trimmed === oldName) return;
+
+    const currentSections = settings.hospitalSections ?? {
+      russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+      thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+    };
+    const list = currentSections[country] || [];
+    const updatedList: string[] = [];
+    for (const sec of list) {
+      const nextName = sec === oldName ? trimmed : sec;
+      if (!updatedList.includes(nextName)) {
+        updatedList.push(nextName);
+      }
+    }
+    if (!updatedList.includes(trimmed)) {
+      updatedList.push(trimmed);
+    }
+
+    const nextSettings: AppSettings = {
+      ...settings,
+      hospitalSections: {
+        ...currentSections,
+        [country]: updatedList,
+      },
+    };
+    await handleSaveSettings(nextSettings);
+
+    const changedItems = hospitalItems
+      .filter((h) => (h.country ?? 'russia') === country && h.category === oldName)
+      .map((h) => ({ ...h, category: trimmed }));
+
+    if (changedItems.length > 0) {
+      await saveHospitalItemsBatch(changedItems);
+      const changedMap = new Map(changedItems.map((h) => [h.id, h]));
+      setHospitalItems((prev) => prev.map((h) => changedMap.get(h.id) ?? h));
+    }
+  };
+
+  const handleDeleteHospitalSection = async (
+    country: HospitalCountry,
+    sectionName: string
+  ) => {
+    const currentSections = settings.hospitalSections ?? {
+      russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+      thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+    };
+    const nextSectionsForCountry = (currentSections[country] || []).filter(
+      (sec) => sec !== sectionName
+    );
+    const nextCollapsed = { ...(settings.collapsedHospitalSections || {}) };
+    delete nextCollapsed[`${country}::${sectionName}`];
+
+    const itemsInSection = hospitalItems.filter(
+      (h) => (h.country ?? 'russia') === country && h.category === sectionName
+    );
+    if (itemsInSection.length > 0) {
+      const listName = (settings.hospitalLists || DEFAULT_HOSPITAL_LISTS).find(
+        (l) => l.id === country
+      )?.name;
+      const now = Date.now();
+      const entries: TrashEntry[] = itemsInSection.map((h) => ({
+        id: createId('trash'),
+        kind: 'hospital',
+        deletedAt: now,
+        item: h,
+        hospitalListName: listName,
+      }));
+      await saveTrashEntriesBatch(entries);
+      await deleteHospitalItemsBatch(itemsInSection.map((h) => h.id));
+      setTrash((prev) => [...entries, ...prev]);
+      const removedIds = new Set(itemsInSection.map((h) => h.id));
+      setHospitalItems((prev) => prev.filter((h) => !removedIds.has(h.id)));
+    }
+
+    await handleSaveSettings({
+      ...settings,
+      hospitalSections: {
+        ...currentSections,
+        [country]: nextSectionsForCountry,
+      },
+      collapsedHospitalSections: nextCollapsed,
+    });
+  };
+
+  const handleChangeCollapsedHospitalSections = async (
+    nextCollapsed: Record<string, boolean>
+  ) => {
+    await handleSaveSettings({
+      ...settings,
+      collapsedHospitalSections: nextCollapsed,
+    });
+  };
+
+  const handleCopyHospitalToPlanned = async (hosp: HospitalItem): Promise<PurchaseItem> => {
+    const noteParts = [hosp.category, hosp.whenToBuy, hosp.importance, hosp.comment]
+      .map((s) => s?.trim())
+      .filter(Boolean);
+    const nextPurchase: PurchaseItem = {
+      id: createId('item'),
+      status: 'planned',
+      title: hosp.title,
+      price: null,
+      currencyCode: 'RUB',
+      categoryId: settings.categories[0]?.id || '',
+      ageMonths: null,
+      quantity: hosp.quantity?.trim() || undefined,
+      note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
+      createdAt: Date.now(),
+    };
+    await savePurchaseItem(nextPurchase);
+    setItems((prev) => [nextPurchase, ...prev]);
+    return nextPurchase;
+  };
+
+  const activeCategoryObj =
+    activeTab !== 'other' && selectedCategoryId !== 'all'
+      ? categoryMap.get(selectedCategoryId)
+      : undefined;
+
+  const activeFilterCount = countActiveFilters(
+    filter,
+    activeTab !== 'other' && selectedCategoryId !== 'all',
+    true
+  );
+
+  const lightboxItem = lightboxItemId
+    ? items.find((i) => i.id === lightboxItemId) ?? null
+    : null;
+
+  const isSortActive = sort.field !== 'createdAt' || sort.direction !== 'desc';
+
+  const pendingDeleteCategory = pendingDeleteItem
+    ? categoryMap.get(pendingDeleteItem.categoryId)
+    : undefined;
+
+  return (
+    <div className="min-h-dvh w-full max-w-full overflow-x-clip flex flex-col bg-gradient-to-b from-[#FEFDF9] via-[#F5F7FC] to-[#FADCFE]/25 text-[#232642]">
+      {/* Compact Sticky Top Bar */}
+      <header className="sticky top-0 z-30 h-14 bg-[#FEFDF9]/90 backdrop-blur-md border-b border-[#B8AEE3]/35">
+        <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
+          {/* Left slot */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
+            {activeTab !== 'other' && (
+              <button
+                type="button"
+                onClick={() => setIsCategoryDrawerOpen(true)}
+                className="lg:hidden min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center rounded-xl text-[#232642] hover:bg-[#B8AEE3]/20 active:scale-95 transition-transform shrink-0"
+                aria-label="Открыть категории"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            )}
+            <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight truncate">
+              {activeTab === 'other'
+                ? activeOtherTool === 'todos'
+                  ? 'Список дел'
+                  : activeOtherTool === 'deadlines'
+                    ? 'Дедлайны'
+                    : activeOtherTool === 'hospital'
+                      ? 'В роддом'
+                      : activeOtherTool === 'notes'
+                        ? 'Заметки'
+                        : activeOtherTool === 'compare'
+                          ? 'Сравнить'
+                          : 'Другое'
+                : activeCategoryObj
+                  ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
+                  : activeTab === 'planned'
+                    ? 'Планируемые'
+                    : 'Фактические'}
+            </h1>
+          </div>
+
+          {/* Desktop Navigation Tabs (no counters) */}
+          <nav className="hidden md:flex items-center gap-1 p-1 bg-[#B8AEE3]/25 rounded-xl shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('planned')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'planned'
+                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
+                  : 'text-[#5D6182] hover:text-[#232642]'
+              }`}
+            >
+              Планируемые
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('actual')}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'actual'
+                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
+                  : 'text-[#5D6182] hover:text-[#232642]'
+              }`}
+            >
+              Фактические
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'other') setActiveOtherTool('hub');
+                setActiveTab('other');
+              }}
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === 'other'
+                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
+                  : 'text-[#5D6182] hover:text-[#232642]'
+              }`}
+            >
+              Другое
+            </button>
+          </nav>
+
+          {/* Right slot: Purchases gear on Planned/Actual, Other gear on Другое hub (Hospital has its own gear) */}
+          {(activeTab !== 'other' || activeOtherTool === 'hub') && (
+            <div className="flex items-center gap-1 shrink-0">
+              <div className="hidden sm:block">
+                <PWAInstallButton compact />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeTab === 'other') {
+                    setSettingsMode('other');
+                    setOtherSettingsSection('sections');
+                  } else {
+                    setSettingsMode('purchases');
+                    setPurchasesSettingsSection('categories');
+                  }
+                  setIsSettingsOpen(true);
+                }}
+                className="min-h-[44px] min-w-[44px] -mr-1.5 flex items-center justify-center rounded-xl text-[#232642] hover:bg-[#B8AEE3]/20 active:scale-95 transition-transform"
+                aria-label="Настройки"
+              >
+                <Settings className="w-5 h-5" />
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-24 md:pb-12">
+        {activeTab === 'other' ? (
+          <OtherTabView
+            activeTool={activeOtherTool}
+            onSelectTool={setActiveOtherTool}
+            hiddenTools={settings.hiddenOtherTools || []}
+            onOpenOtherSettings={() => {
+              setSettingsMode('other');
+              setOtherSettingsSection('sections');
+              setIsSettingsOpen(true);
+            }}
+            items={items}
+            categories={settings.categories}
+            currencies={settings.currencies}
+            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+            todos={todos}
+            todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
+            todoSections={settings.todoSections ?? { short: [], long: [] }}
+            collapsedTodoSections={settings.collapsedTodoSections ?? {}}
+            showCompletedTodos={settings.showCompletedTodos}
+            showArchivedTodos={Boolean(settings.showArchivedTodos)}
+            todoStrikethroughDone={settings.todoStrikethroughDone ?? true}
+            onChangeCollapsedTodoSections={handleChangeCollapsedTodoSections}
+            onToggleShowCompleted={handleToggleShowCompletedTodos}
+            onToggleShowArchivedTodos={handleToggleShowArchivedTodos}
+            onToggleTodoStrikethroughDone={handleToggleTodoStrikethroughDone}
+            onUpdateTodoLists={handleUpdateTodoLists}
+            onDeleteTodoList={handleDeleteTodoList}
+            onSaveTodo={handleSaveTodo}
+            onToggleTodo={handleToggleTodo}
+            onToggleArchiveTodo={handleToggleArchiveTodo}
+            onDeleteTodo={handleDeleteTodo}
+            onAddTodoList={handleAddTodoList}
+            onAddTodoSection={handleAddTodoSection}
+            onRenameTodoSection={handleRenameTodoSection}
+            onDeleteTodoSection={handleDeleteTodoSection}
+            hospitalItems={hospitalItems}
+            hospitalLists={
+              settings.hospitalLists?.length ? settings.hospitalLists : DEFAULT_HOSPITAL_LISTS
+            }
+            hospitalSections={
+              settings.hospitalSections ?? {
+                russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+                thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+              }
+            }
+            collapsedHospitalSections={settings.collapsedHospitalSections ?? {}}
+            hospitalStrikethroughPacked={settings.hospitalStrikethroughPacked ?? true}
+            onChangeCollapsedHospitalSections={handleChangeCollapsedHospitalSections}
+            onToggleHospitalStrikethroughPacked={handleToggleHospitalStrikethrough}
+            onUpdateHospitalLists={handleUpdateHospitalLists}
+            onDeleteHospitalList={handleDeleteHospitalList}
+            onToggleHospitalPacked={handleToggleHospitalPacked}
+            onSaveHospitalItem={handleSaveHospitalItem}
+            onDeleteHospitalItem={handleDeleteHospitalItem}
+            onCopyHospitalToPlanned={handleCopyHospitalToPlanned}
+            onAddHospitalList={handleAddHospitalList}
+            onAddHospitalSection={handleAddHospitalSection}
+            onRenameHospitalSection={handleRenameHospitalSection}
+            onDeleteHospitalSection={handleDeleteHospitalSection}
+            notes={notes}
+            onSaveNote={handleSaveNote}
+            onDeleteNote={handleDeleteNote}
+            onPreviewPurchasePhoto={(photos, title, photoTitles) =>
+              setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
+            }
+          />
+        ) : (
+          <div className="lg:flex lg:items-stretch lg:rounded-2xl lg:border lg:border-[#B8AEE3]/40 lg:bg-[#FEFDF9] lg:overflow-hidden lg:min-h-[calc(100dvh-140px)]">
+            {/* Left Category Panel for both Planned and Actual Purchases */}
+            <CategoryDrawer
+              isOpen={isCategoryDrawerOpen}
+              selectedCategoryId={selectedCategoryId}
+              categories={settings.categories}
+              items={activeTab === 'planned' ? plannedItems : actualItems}
+              currencies={settings.currencies}
+              onSelectCategory={setSelectedCategoryId}
+              onClose={() => setIsCategoryDrawerOpen(false)}
+              onOpenCategorySettings={() => {
+                setSettingsMode('purchases');
+                setPurchasesSettingsSection('categories');
+                setIsSettingsOpen(true);
+              }}
+            />
+
+            {/* List Column */}
+            <div className="flex-1 min-w-0 lg:p-5 space-y-2.5">
+              {/* Search Bar + Compact Side-by-Side Filter & Sort Controls */}
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0">
+                  <Search className="w-4 h-4 text-[#838BCC] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={filter.search}
+                    onChange={(e) => setFilter({ ...filter, search: e.target.value })}
+                    placeholder="Поиск по названию"
+                    className="w-full min-h-[44px] pl-9 pr-9 py-2 rounded-xl bg-[#FEFDF9] border border-[#B8AEE3]/45 text-sm text-[#232642] placeholder:text-[#5D6182]/65 focus:outline-none focus:border-[#838BCC]"
+                  />
+                  {filter.search && (
+                    <button
+                      type="button"
+                      onClick={() => setFilter({ ...filter, search: '' })}
+                      aria-label="Очистить поиск"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-[#5D6182] hover:text-[#232642]"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFilterOpen(true)}
+                  aria-label="Фильтр"
+                  className={`relative min-h-[44px] min-w-[44px] px-2.5 flex items-center justify-center rounded-xl transition-colors shrink-0 ${
+                    activeFilterCount > 0
+                      ? 'bg-[#838BCC] text-[#FEFDF9]'
+                      : 'bg-[#FEFDF9] border border-[#B8AEE3]/45 text-[#232642] hover:bg-[#FADCFE]/25'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-4 h-4" />
+                  {activeFilterCount > 0 && (
+                    <span className="ml-1 text-[11px] font-bold tabular-nums">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsSortOpen(true)}
+                  aria-label="Сортировка"
+                  className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors shrink-0 ${
+                    isSortActive
+                      ? 'bg-[#838BCC] text-[#FEFDF9]'
+                      : 'bg-[#FEFDF9] border border-[#B8AEE3]/45 text-[#232642] hover:bg-[#FADCFE]/25'
+                  }`}
+                >
+                  <ArrowUpDown className="w-4 h-4" />
+                </button>
+
+                {/* Desktop Add Button */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingItem(null);
+                    setIsPurchaseSheetOpen(true);
+                  }}
+                  className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 px-4 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold whitespace-nowrap shrink-0 active:scale-[0.98] transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Добавить</span>
+                </button>
+              </div>
+
+              {/* Compact Summary Line */}
+              <div className="flex items-center gap-1 px-1 text-xs text-[#5D6182] min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryDrawerOpen(true)}
+                  className="lg:hidden inline-flex items-center gap-0.5 font-semibold text-[#838BCC] hover:underline whitespace-nowrap shrink-0"
+                >
+                  <span>
+                    {activeCategoryObj
+                      ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
+                      : 'Все категории'}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                </button>
+                <span className="tabular-nums truncate">
+                  {visibleItems.length} шт
+                  {totalRub > 0 && ` · ${formatMoney(totalRub, '₽')}`}
+                  {totalSecondary !== null &&
+                    secondaryCurrency &&
+                    totalSecondary > 0 &&
+                    ` · ≈ ${formatMoney(totalSecondary, secondaryCurrency.symbol)}`}
+                </span>
+              </div>
+
+              {/* Purchase List */}
+              {!isLoaded ? (
+                <div className="rounded-2xl border border-[#B8AEE3]/40 bg-[#FEFDF9] p-8 text-center text-sm text-[#5D6182]">
+                  Загрузка…
+                </div>
+              ) : visibleItems.length === 0 ? (
+                <div className="rounded-2xl border border-[#B8AEE3]/40 bg-[#FEFDF9] px-6 py-12 text-center space-y-3">
+                  <div
+                    className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center text-[#838BCC] ${
+                      activeTab === 'planned' ? 'bg-[#FADCFE]/55' : 'bg-[#B8AEE3]/30'
+                    }`}
+                  >
+                    {activeTab === 'planned' ? (
+                      <Sparkles className="w-6 h-6" />
+                    ) : (
+                      <ShoppingBag className="w-6 h-6" />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-[#232642]">
+                      {activeFilterCount > 0 || filter.search.trim()
+                        ? 'Ничего не найдено'
+                        : activeCategoryObj
+                          ? `В категории «${activeCategoryObj.name}» пока пусто`
+                          : activeTab === 'planned'
+                            ? 'Список планируемых покупок пуст'
+                            : 'Фактических покупок пока нет'}
+                    </p>
+                    <p className="text-xs text-[#5D6182]">
+                      {activeFilterCount > 0 || filter.search.trim()
+                        ? 'Попробуйте изменить поиск или фильтр'
+                        : 'Нажмите «+», чтобы добавить первую покупку'}
+                    </p>
+                  </div>
+                  {activeFilterCount > 0 || filter.search.trim() ? (
+                    <button
+                      type="button"
+                      onClick={() => setFilter(EMPTY_FILTER)}
+                      className="min-h-[44px] px-4 rounded-xl border border-[#B8AEE3]/50 text-xs font-semibold text-[#232642] hover:bg-[#FADCFE]/25"
+                    >
+                      Сбросить
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingItem(null);
+                        setIsPurchaseSheetOpen(true);
+                      }}
+                      className="min-h-[44px] px-5 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Добавить покупку</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#B8AEE3]/40 bg-[#FEFDF9] overflow-hidden">
+                  {visibleItems.map((item) => (
+                    <PurchaseRow
+                      key={item.id}
+                      item={item}
+                      category={categoryMap.get(item.categoryId)}
+                      currencies={settings.currencies}
+                      secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+                      hideCategoryLabel={selectedCategoryId !== 'all'}
+                      onOpenDetails={(selected) => {
+                        setEditingItem(selected);
+                        setIsPurchaseSheetOpen(true);
+                      }}
+                      onOpenPhoto={(selected) => {
+                        setLightboxItemId(selected.id);
+                      }}
+                      onOpenNote={(selected) => {
+                        setViewingNoteItem(selected);
+                      }}
+                      onMoveToActual={
+                        activeTab === 'planned' ? handleMoveToActual : undefined
+                      }
+                      onToggleArchive={
+                        activeTab === 'actual' ? handleToggleArchivePurchase : undefined
+                      }
+                      onRequestDelete={setPendingDeleteItem}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Undo Toast after swipe-to-actual */}
+      {movedToast && (
+        <div className="fixed left-3 right-3 bottom-20 md:bottom-6 md:left-auto md:right-6 z-40 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#232642] text-[#FEFDF9] shadow-xl max-w-md md:w-80">
+          <span className="text-xs font-medium truncate">
+            «{movedToast.title}» в фактических
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoMoveToActual}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#FADCFE] whitespace-nowrap shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Отменить</span>
+          </button>
+        </div>
+      )}
+
+      {/* Undo Toast after swipe-left archive/unarchive */}
+      {archivedToast && !movedToast && (
+        <div className="fixed left-3 right-3 bottom-20 md:bottom-6 md:left-auto md:right-6 z-40 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#232642] text-[#FEFDF9] shadow-xl max-w-md md:w-80">
+          <span className="text-xs font-medium truncate">
+            «{archivedToast.item.title}»{' '}
+            {archivedToast.archived ? 'перенесено в архив' : 'возвращено из архива'}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoArchiveToast}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#FADCFE] whitespace-nowrap shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Отменить</span>
+          </button>
+        </div>
+      )}
+
+      {/* Undo Toast after swipe-left archive/unarchive on todos */}
+      {archivedTodoToast && !movedToast && !archivedToast && (
+        <div className="fixed left-3 right-3 bottom-20 md:bottom-6 md:left-auto md:right-6 z-40 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#232642] text-[#FEFDF9] shadow-xl max-w-md md:w-80">
+          <span className="text-xs font-medium truncate">
+            «{archivedTodoToast.todo.text}»{' '}
+            {archivedTodoToast.archived ? 'перенесено в архив' : 'возвращено из архива'}
+          </span>
+          <button
+            type="button"
+            onClick={handleUndoArchiveTodoToast}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#FADCFE] whitespace-nowrap shrink-0"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+            <span>Отменить</span>
+          </button>
+        </div>
+      )}
+
+      {/* Undo Toast after completing a recurring todo */}
+      {recurredTodoToast && !movedToast && !archivedToast && !archivedTodoToast && (
+        <div className="fixed left-3 right-3 bottom-20 md:bottom-6 md:left-auto md:right-6 z-40 flex items-center justify-between gap-2.5 px-4 py-3 rounded-2xl bg-[#232642] text-[#FEFDF9] shadow-xl max-w-md md:w-96">
+          <span className="text-xs font-medium truncate">
+            Повтор создан
+            {recurredTodoToast.nextTodo.deadline
+              ? `: ${formatShortDateLabel(recurredTodoToast.nextTodo.deadline)}`
+              : ''}
+          </span>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const target = recurredTodoToast.completedTodo;
+                setRecurredTodoToast(null);
+                setQuickFactTodo(target);
+              }}
+              className="text-xs font-semibold text-[#FADCFE] whitespace-nowrap"
+            >
+              Факт
+            </button>
+            <button
+              type="button"
+              onClick={handleUndoRecurredTodo}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#C7F3F6] whitespace-nowrap"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>Отменить</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Fact Prompt Toast after completing a regular todo */}
+      {completedTodoToast &&
+        !movedToast &&
+        !archivedToast &&
+        !archivedTodoToast &&
+        !recurredTodoToast && (
+          <div className="fixed left-3 right-3 bottom-20 md:bottom-6 md:left-auto md:right-6 z-40 flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-[#232642] text-[#FEFDF9] shadow-xl max-w-md md:w-88">
+            <span className="text-xs font-medium truncate">
+              Выполнено: «{completedTodoToast.text}»
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const target = completedTodoToast;
+                setCompletedTodoToast(null);
+                setQuickFactTodo(target);
+              }}
+              className="text-xs font-semibold text-[#C7F3F6] whitespace-nowrap shrink-0"
+            >
+              Указать факт
+            </button>
+          </div>
+        )}
+
+      {/* Mobile Floating Add CTA in Thumb Zone (only on purchases tabs) */}
+      {activeTab !== 'other' && (
+        <button
+          type="button"
+          onClick={() => {
+            setEditingItem(null);
+            setIsPurchaseSheetOpen(true);
+          }}
+          aria-label="Добавить покупку"
+          className="md:hidden fixed right-3 bottom-[4.5rem] z-30 w-11 h-11 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] shadow-md shadow-[#838BCC]/35 flex items-center justify-center active:scale-95 transition-transform"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+      )}
+
+      {/* Mobile Bottom Tab Bar (NO counters, 3 tabs: Планируемые, Фактические, Другое) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FEFDF9]/95 backdrop-blur-md border-t border-[#B8AEE3]/35">
+        <div className="grid grid-cols-3 h-14">
+          <button
+            type="button"
+            onClick={() => setActiveTab('planned')}
+            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'planned' ? 'text-[#838BCC]' : 'text-[#5D6182]'
+            }`}
+          >
+            <Sparkles className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+              Планируемые
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('actual')}
+            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'actual' ? 'text-[#838BCC]' : 'text-[#5D6182]'
+            }`}
+          >
+            <ShoppingBag className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+              Фактические
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'other') setActiveOtherTool('hub');
+              setActiveTab('other');
+            }}
+            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+              activeTab === 'other' ? 'text-[#838BCC]' : 'text-[#5D6182]'
+            }`}
+          >
+            <LayoutGrid className="w-5 h-5" />
+            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+              Другое
+            </span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Delete Confirmation Modal ("Точно удалить?" Да / Нет) */}
+      {pendingDeleteItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#232642]/50 backdrop-blur-xs p-4"
+          onClick={() => setPendingDeleteItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 shadow-2xl p-5 space-y-4"
+          >
+            <div className="space-y-1.5">
+              <h3 className="font-display text-base font-semibold text-[#232642]">
+                Точно удалить?
+              </h3>
+              <p className="text-sm text-[#232642] font-medium leading-snug break-words">
+                {pendingDeleteCategory ? `${pendingDeleteCategory.emoji} ` : ''}
+                «{pendingDeleteItem.title}»
+              </p>
+              <p className="text-xs text-[#5D6182]">
+                {pendingDeleteItem.status === 'planned'
+                  ? 'Из планируемых покупок (попадёт в корзину)'
+                  : 'Из фактических покупок (попадёт в корзину)'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteItem(null)}
+                className="min-h-[44px] rounded-xl border border-[#B8AEE3]/50 bg-white text-sm font-semibold text-[#232642]"
+              >
+                Нет
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmPendingDelete}
+                className="min-h-[44px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-sm font-semibold"
+              >
+                Да
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Purchase Detail & Editor Sheet */}
+      <PurchaseSheet
+        isOpen={isPurchaseSheetOpen}
+        initialItem={editingItem}
+        allItems={items}
+        defaultStatus={activeTab === 'actual' ? 'actual' : 'planned'}
+        defaultCategoryId={
+          selectedCategoryId !== 'all'
+            ? selectedCategoryId
+            : settings.categories[0]?.id
+        }
+        categories={settings.categories}
+        currencies={settings.currencies}
+        sizeChart={settings.sizeChart}
+        availableSizes={availableSizes}
+        availableMaterials={availableMaterials}
+        availablePurposes={availablePurposes}
+        availableBrands={availableBrands}
+        availableStores={availableStores}
+        secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+        onClose={() => setIsPurchaseSheetOpen(false)}
+        onSave={handleSavePurchase}
+        onToggleArchive={handleToggleArchivePurchase}
+        onDelete={handleDeletePurchase}
+        onPreviewPhoto={(photos, title, initialIndex) =>
+          setStandalonePhotoPreview({ photos, title, initialIndex })
+        }
+      />
+
+      {/* Full-Screen Photo Carousel Lightbox (saved items & standalone editor preview) */}
+      <PhotoLightbox
+        item={lightboxItem}
+        standalonePreview={lightboxItem ? null : standalonePhotoPreview}
+        currencies={settings.currencies}
+        secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+        onClose={() => {
+          setLightboxItemId(null);
+          setStandalonePhotoPreview(null);
+        }}
+        onUpdatePhotos={handleUpdatePhotosFromLightbox}
+      />
+
+      {/* Filter & Sort Sheets */}
+      <FilterSheet
+        isOpen={isFilterOpen}
+        filter={filter}
+        categories={settings.categories}
+        currencies={settings.currencies}
+        availableSizes={availableSizes}
+        availableMaterials={availableMaterials}
+        availablePurposes={availablePurposes}
+        availableBrands={availableBrands}
+        availableStores={availableStores}
+        hideCategoryFilter={activeTab !== 'other' && selectedCategoryId !== 'all'}
+        onChange={setFilter}
+        onClose={() => setIsFilterOpen(false)}
+      />
+
+      <SortSheet
+        isOpen={isSortOpen}
+        sort={sort}
+        onChange={setSort}
+        onClose={() => setIsSortOpen(false)}
+      />
+
+      {/* Quick Purchase Note Viewer Modal */}
+      {viewingNoteItem && (
+        <div
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#232642]/50 backdrop-blur-xs sm:p-4"
+          onClick={() => setViewingNoteItem(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full sm:max-w-md max-h-[82dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/50 shadow-2xl overflow-hidden"
+          >
+            <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
+              <div className="w-10 h-1.5 rounded-full bg-[#B8AEE3]/70" />
+            </div>
+
+            <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#B8AEE3]/35">
+              <div className="flex items-center gap-2 min-w-0">
+                <MessageSquareText className="w-4 h-4 text-[#838BCC] shrink-0" />
+                <h3 className="font-display text-base font-semibold text-[#232642] truncate">
+                  {viewingNoteItem.title || 'Примечание'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingNoteItem(null)}
+                className="min-h-[40px] min-w-[40px] -mr-1.5 flex items-center justify-center rounded-xl text-[#5D6182]"
+                aria-label="Закрыть"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-4 py-4">
+              <p className="text-sm text-[#232642] whitespace-pre-wrap break-words leading-relaxed">
+                {viewingNoteItem.note}
+              </p>
+            </div>
+
+            <div className="px-4 py-3 pb-safe border-t border-[#B8AEE3]/35 bg-[#FEFDF9] grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const itemToEdit = viewingNoteItem;
+                  setViewingNoteItem(null);
+                  setEditingItem(itemToEdit);
+                  setIsPurchaseSheetOpen(true);
+                }}
+                className="min-h-[44px] rounded-xl border border-[#B8AEE3]/55 bg-white text-sm font-semibold text-[#232642] inline-flex items-center justify-center gap-1.5"
+              >
+                <Pencil className="w-3.5 h-3.5 text-[#838BCC]" />
+                <span>Редактировать</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingNoteItem(null)}
+                className="min-h-[44px] rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-sm font-semibold"
+              >
+                Закрыть
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Fact Editor Modal (triggered from completion toast) */}
+      <TodoEditorModal
+        isOpen={Boolean(quickFactTodo)}
+        editingTodo={quickFactTodo}
+        defaultListId={quickFactTodo?.listId || settings.todoLists?.[0]?.id || 'short'}
+        todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
+        todoSections={settings.todoSections ?? { short: [], long: [] }}
+        allTodos={todos}
+        currencies={settings.currencies}
+        secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+        onAddSection={handleAddTodoSection}
+        onSave={handleSaveTodo}
+        onClose={() => setQuickFactTodo(null)}
+      />
+
+      {/* Settings Sheet (Purchases vs Other modes) */}
+      <SettingsView
+        isOpen={isSettingsOpen}
+        mode={settingsMode}
+        activePurchaseTab={activeTab === 'actual' ? 'actual' : 'planned'}
+        initialPurchasesSection={purchasesSettingsSection}
+        initialOtherSection={otherSettingsSection}
+        settings={settings}
+        items={items}
+        todos={todos}
+        hospitalItems={hospitalItems}
+        notes={notes}
+        trash={trash}
+        onSaveSettings={handleSaveSettings}
+        onImportBackup={handleImportBackup}
+        onRestoreTrash={handleRestoreTrash}
+        onDeleteTrashForever={handleDeleteTrashForever}
+        onClearTrash={handleClearTrash}
+        onClose={() => setIsSettingsOpen(false)}
+      />
+    </div>
+  );
+}

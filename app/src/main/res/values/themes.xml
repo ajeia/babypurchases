@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.MalishPurchases" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="android:statusBarColor">#FEFDF9</item>
+        <item name="android:navigationBarColor">#FEFDF9</item>
+        <item name="android:windowBackground">#FEFDF9</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

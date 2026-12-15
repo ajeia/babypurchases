@@ -1,0 +1,400 @@
+import React from 'react';
+import {
+  Baby,
+  CalendarClock,
+  ListTodo,
+  Scale,
+  Settings,
+  StickyNote,
+} from 'lucide-react';
+import {
+  Category,
+  Currency,
+  HospitalCountry,
+  HospitalItem,
+  HospitalListConfig,
+  NoteItem,
+  OtherToolId,
+  PurchaseItem,
+  TodoItem,
+  TodoListConfig,
+  TodoListId,
+} from '../types';
+import { getLocalTodayIso } from '../utils/todoRecurrence';
+import { CompareView } from './CompareView';
+import { DeadlinesView } from './DeadlinesView';
+import { getHospitalStatus, HospitalChecklistView } from './HospitalChecklistView';
+import { NotesView } from './NotesView';
+import { TodoChecklistView } from './TodoChecklistView';
+
+export type OtherTool = 'hub' | 'todos' | 'deadlines' | 'hospital' | 'notes' | 'compare';
+
+interface OtherTabViewProps {
+  activeTool: OtherTool;
+  onSelectTool: (tool: OtherTool) => void;
+  hiddenTools: OtherToolId[];
+  onOpenOtherSettings: () => void;
+  items: PurchaseItem[];
+  categories: Category[];
+  currencies: Currency[];
+  secondaryCurrencyForRub: string;
+  todos: TodoItem[];
+  todoLists: TodoListConfig[];
+  todoSections: Record<string, string[]>;
+  collapsedTodoSections: Record<string, boolean>;
+  showCompletedTodos: boolean;
+  showArchivedTodos: boolean;
+  todoStrikethroughDone: boolean;
+  onChangeCollapsedTodoSections: (next: Record<string, boolean>) => Promise<void>;
+  onToggleShowCompleted: () => Promise<void>;
+  onToggleShowArchivedTodos: () => Promise<void>;
+  onToggleTodoStrikethroughDone: () => Promise<void>;
+  onUpdateTodoLists: (nextLists: TodoListConfig[]) => Promise<void>;
+  onDeleteTodoList: (listId: string) => Promise<void>;
+  onSaveTodo: (
+    todo: Omit<TodoItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
+  ) => Promise<void>;
+  onToggleTodo: (id: string) => Promise<void>;
+  onToggleArchiveTodo: (todo: TodoItem) => Promise<void>;
+  onDeleteTodo: (id: string) => Promise<void>;
+  onAddTodoList: (name: string) => Promise<TodoListConfig | null>;
+  onAddTodoSection: (listId: TodoListId, name: string) => Promise<void>;
+  onRenameTodoSection: (listId: TodoListId, oldName: string, newName: string) => Promise<void>;
+  onDeleteTodoSection: (listId: TodoListId, sectionName: string) => Promise<void>;
+  hospitalItems: HospitalItem[];
+  hospitalLists: HospitalListConfig[];
+  hospitalSections: Record<string, string[]>;
+  collapsedHospitalSections: Record<string, boolean>;
+  hospitalStrikethroughPacked: boolean;
+  onChangeCollapsedHospitalSections: (next: Record<string, boolean>) => Promise<void>;
+  onToggleHospitalStrikethroughPacked: () => Promise<void>;
+  onUpdateHospitalLists: (nextLists: HospitalListConfig[]) => Promise<void>;
+  onDeleteHospitalList: (listId: string) => Promise<void>;
+  onToggleHospitalPacked: (id: string) => Promise<void>;
+  onSaveHospitalItem: (
+    item: Omit<HospitalItem, 'id' | 'order'> & { id?: string; order?: number }
+  ) => Promise<void>;
+  onDeleteHospitalItem: (id: string) => Promise<void>;
+  onCopyHospitalToPlanned: (item: HospitalItem) => Promise<PurchaseItem>;
+  onAddHospitalList: (name: string) => Promise<HospitalListConfig | null>;
+  onAddHospitalSection: (country: HospitalCountry, name: string) => Promise<void>;
+  onRenameHospitalSection: (
+    country: HospitalCountry,
+    oldName: string,
+    newName: string
+  ) => Promise<void>;
+  onDeleteHospitalSection: (country: HospitalCountry, sectionName: string) => Promise<void>;
+  notes: NoteItem[];
+  onSaveNote: (
+    note: Omit<NoteItem, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeleteNote: (id: string) => Promise<void>;
+  onPreviewPurchasePhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
+}
+
+export const OtherTabView: React.FC<OtherTabViewProps> = ({
+  activeTool,
+  onSelectTool,
+  hiddenTools,
+  onOpenOtherSettings,
+  items,
+  categories,
+  currencies,
+  secondaryCurrencyForRub,
+  todos,
+  todoLists,
+  todoSections,
+  collapsedTodoSections,
+  showCompletedTodos,
+  showArchivedTodos,
+  todoStrikethroughDone,
+  onChangeCollapsedTodoSections,
+  onToggleShowCompleted,
+  onToggleShowArchivedTodos,
+  onToggleTodoStrikethroughDone,
+  onUpdateTodoLists,
+  onDeleteTodoList,
+  onSaveTodo,
+  onToggleTodo,
+  onToggleArchiveTodo,
+  onDeleteTodo,
+  onAddTodoList,
+  onAddTodoSection,
+  onRenameTodoSection,
+  onDeleteTodoSection,
+  hospitalItems,
+  hospitalLists,
+  hospitalSections,
+  collapsedHospitalSections,
+  hospitalStrikethroughPacked,
+  onChangeCollapsedHospitalSections,
+  onToggleHospitalStrikethroughPacked,
+  onUpdateHospitalLists,
+  onDeleteHospitalList,
+  onToggleHospitalPacked,
+  onSaveHospitalItem,
+  onDeleteHospitalItem,
+  onCopyHospitalToPlanned,
+  onAddHospitalList,
+  onAddHospitalSection,
+  onRenameHospitalSection,
+  onDeleteHospitalSection,
+  notes,
+  onSaveNote,
+  onDeleteNote,
+  onPreviewPurchasePhoto,
+}) => {
+  const activeTodoCount = todos.filter((t) => !t.done && !t.archived).length;
+  const activeDeadlines = todos.filter(
+    (t) => !t.done && !t.archived && Boolean(t.deadline?.trim())
+  );
+  const todayIso = getLocalTodayIso();
+  const overdueDeadlinesCount = activeDeadlines.filter(
+    (t) => t.deadline!.trim() < todayIso
+  ).length;
+  const packedHospitalCount = hospitalItems.filter(
+    (h) => getHospitalStatus(h) === 'packed'
+  ).length;
+
+  if (activeTool === 'hub') {
+    const showTodos = !hiddenTools.includes('todos');
+    const showDeadlines = !hiddenTools.includes('deadlines');
+    const showHospital = !hiddenTools.includes('hospital');
+    const showNotes = !hiddenTools.includes('notes');
+    const showCompare = !hiddenTools.includes('compare');
+    const anyVisible =
+      showTodos || showDeadlines || showHospital || showNotes || showCompare;
+
+    if (!anyVisible) {
+      return (
+        <div className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] px-6 py-12 text-center space-y-3 mt-1">
+          <p className="text-sm font-semibold text-[#232642]">
+            Все разделы скрыты
+          </p>
+          <p className="text-xs text-[#5D6182]">
+            Вы можете включить нужные разделы в настройках
+          </p>
+          <button
+            type="button"
+            onClick={onOpenOtherSettings}
+            className="min-h-[44px] px-5 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold inline-flex items-center gap-2"
+          >
+            <Settings className="w-4 h-4" />
+            <span>Настроить разделы</span>
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
+        {showTodos && (
+          <button
+            type="button"
+            onClick={() => onSelectTool('todos')}
+            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#C7F3F6]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#C7F3F6]/75 flex items-center justify-center text-[#838BCC]">
+              <ListTodo className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Список дел</div>
+              {activeTodoCount > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {activeTodoCount} активн.
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+
+        {showDeadlines && (
+          <button
+            type="button"
+            onClick={() => onSelectTool('deadlines')}
+            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#FADCFE]/30 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/65 flex items-center justify-center text-[#838BCC]">
+              <CalendarClock className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Дедлайны</div>
+              {activeDeadlines.length > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {activeDeadlines.length} задач
+                  {overdueDeadlinesCount > 0 && (
+                    <span className="text-rose-600 font-semibold">
+                      {' '}
+                      · {overdueDeadlinesCount} проср.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+
+        {showHospital && (
+          <button
+            type="button"
+            onClick={() => onSelectTool('hospital')}
+            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#A4C6E9]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#A4C6E9]/40 flex items-center justify-center text-[#838BCC]">
+              <Baby className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">В роддом</div>
+              {hospitalItems.length > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {packedHospitalCount}/{hospitalItems.length}
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+
+        {showNotes && (
+          <button
+            type="button"
+            onClick={() => onSelectTool('notes')}
+            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#B8AEE3]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#B8AEE3]/35 flex items-center justify-center text-[#838BCC]">
+              <StickyNote className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Заметки</div>
+              {notes.length > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {notes.length}
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+
+        {showCompare && (
+          <button
+            type="button"
+            onClick={() => onSelectTool('compare')}
+            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#838BCC]/12 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#838BCC]/18 flex items-center justify-center text-[#838BCC]">
+              <Scale className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Сравнить</div>
+              {items.length > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {items.length} товаров
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (activeTool === 'hospital') {
+    return (
+      <HospitalChecklistView
+        items={hospitalItems}
+        hospitalLists={hospitalLists}
+        hospitalSections={hospitalSections}
+        collapsedSections={collapsedHospitalSections}
+        strikethroughPacked={hospitalStrikethroughPacked}
+        purchaseItems={items}
+        purchaseCategories={categories}
+        onChangeCollapsedSections={onChangeCollapsedHospitalSections}
+        onToggleStrikethroughPacked={onToggleHospitalStrikethroughPacked}
+        onUpdateLists={onUpdateHospitalLists}
+        onDeleteList={onDeleteHospitalList}
+        onBack={() => onSelectTool('hub')}
+        onTogglePacked={onToggleHospitalPacked}
+        onSaveItem={onSaveHospitalItem}
+        onDeleteItem={onDeleteHospitalItem}
+        onCopyToPlanned={onCopyHospitalToPlanned}
+        onAddList={onAddHospitalList}
+        onAddSection={onAddHospitalSection}
+        onRenameSection={onRenameHospitalSection}
+        onDeleteSection={onDeleteHospitalSection}
+        onPreviewPurchasePhoto={onPreviewPurchasePhoto}
+      />
+    );
+  }
+
+  if (activeTool === 'deadlines') {
+    return (
+      <DeadlinesView
+        todos={todos}
+        todoLists={todoLists}
+        todoSections={todoSections}
+        strikethroughDone={todoStrikethroughDone}
+        currencies={currencies}
+        secondaryCurrencyForRub={secondaryCurrencyForRub}
+        onBack={() => onSelectTool('hub')}
+        onToggleTodo={onToggleTodo}
+        onToggleArchiveTodo={onToggleArchiveTodo}
+        onSaveTodo={onSaveTodo}
+        onDeleteTodo={onDeleteTodo}
+        onAddSection={onAddTodoSection}
+      />
+    );
+  }
+
+  if (activeTool === 'notes') {
+    return (
+      <NotesView
+        notes={notes}
+        onBack={() => onSelectTool('hub')}
+        onSaveNote={onSaveNote}
+        onDeleteNote={onDeleteNote}
+      />
+    );
+  }
+
+  if (activeTool === 'compare') {
+    return (
+      <CompareView
+        items={items}
+        categories={categories}
+        currencies={currencies}
+        onBack={() => onSelectTool('hub')}
+      />
+    );
+  }
+
+  return (
+    <TodoChecklistView
+      todos={todos}
+      todoLists={todoLists}
+      todoSections={todoSections}
+      collapsedSections={collapsedTodoSections}
+      showCompleted={showCompletedTodos}
+      showArchived={showArchivedTodos}
+      strikethroughDone={todoStrikethroughDone}
+      currencies={currencies}
+      secondaryCurrencyForRub={secondaryCurrencyForRub}
+      onChangeCollapsedSections={onChangeCollapsedTodoSections}
+      onToggleShowCompleted={onToggleShowCompleted}
+      onToggleShowArchived={onToggleShowArchivedTodos}
+      onToggleStrikethroughDone={onToggleTodoStrikethroughDone}
+      onUpdateLists={onUpdateTodoLists}
+      onDeleteList={onDeleteTodoList}
+      onBack={() => onSelectTool('hub')}
+      onToggleTodo={onToggleTodo}
+      onToggleArchiveTodo={onToggleArchiveTodo}
+      onSaveTodo={onSaveTodo}
+      onDeleteTodo={onDeleteTodo}
+      onAddList={onAddTodoList}
+      onAddSection={onAddTodoSection}
+      onRenameSection={onRenameTodoSection}
+      onDeleteSection={onDeleteTodoSection}
+    />
+  );
+};

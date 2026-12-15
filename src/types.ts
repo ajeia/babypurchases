@@ -1,0 +1,221 @@
+export type PurchaseStatus = 'planned' | 'actual';
+export type MainTab = 'planned' | 'actual' | 'other';
+
+export interface Category {
+  id: string;
+  name: string;
+  emoji: string;
+  order: number;
+}
+
+export interface Currency {
+  code: string;
+  symbol: string;
+  name: string;
+  rateToRub: number;
+  isBase?: boolean;
+}
+
+export interface PurchaseAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+}
+
+export interface PurchaseItem {
+  id: string;
+  status: PurchaseStatus;
+  title: string;
+  price: number | null;
+  currencyCode: string;
+  categoryId: string;
+  ageMonths: number | null;
+  ageLabel?: string;
+  size?: string;
+  quantity?: string;
+  material?: string;
+  brand?: string;
+  store?: string;
+  purpose?: string;
+  link?: string;
+  note?: string;
+  rating?: number;
+  attachments?: PurchaseAttachment[];
+  photoDataUrl?: string;
+  photos?: string[];
+  createdAt: number;
+  purchasedAt?: number;
+  archived?: boolean;
+  archivedAt?: number;
+}
+
+export type TodoListId = string;
+
+export type TodoRecurrence =
+  | 'none'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'half_yearly'
+  | 'yearly';
+
+export interface TodoListConfig {
+  id: string;
+  name: string;
+  hidden?: boolean;
+}
+
+export interface TodoItem {
+  id: string;
+  text: string;
+  done: boolean;
+  createdAt: number;
+  completedAt?: string;
+  listId?: TodoListId;
+  section?: string;
+  deadline?: string;
+  recurrence?: TodoRecurrence;
+  price?: number | null;
+  currencyCode?: string;
+  actualPrice?: number | null;
+  actualCurrencyCode?: string;
+  comment?: string;
+  archived?: boolean;
+  archivedAt?: number;
+  order?: number;
+}
+
+export interface NoteItem {
+  id: string;
+  title: string;
+  content: string;
+  pinned?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type HospitalCountry = string;
+
+export interface HospitalListConfig {
+  id: string;
+  name: string;
+  hidden?: boolean;
+}
+
+export type HospitalItemStatus = 'none' | 'partial' | 'packed' | 'not_needed';
+
+export interface HospitalItem {
+  id: string;
+  country?: HospitalCountry;
+  category: string;
+  title: string;
+  quantity?: string;
+  whenToBuy?: string;
+  importance?: string;
+  comment?: string;
+  linkedPurchaseIds?: string[];
+  packed: boolean;
+  status?: HospitalItemStatus;
+  order: number;
+}
+
+export type TrashEntry =
+  | {
+      id: string;
+      kind: 'purchase';
+      deletedAt: number;
+      item: PurchaseItem;
+    }
+  | {
+      id: string;
+      kind: 'todo';
+      deletedAt: number;
+      item: TodoItem;
+      todoListName?: string;
+    }
+  | {
+      id: string;
+      kind: 'hospital';
+      deletedAt: number;
+      item: HospitalItem;
+      hospitalListName?: string;
+    }
+  | {
+      id: string;
+      kind: 'note';
+      deletedAt: number;
+      item: NoteItem;
+    };
+
+export type OtherToolId = 'todos' | 'deadlines' | 'hospital' | 'notes' | 'compare';
+
+export type SortField =
+  | 'createdAt'
+  | 'title'
+  | 'priceRub'
+  | 'category'
+  | 'size'
+  | 'quantity'
+  | 'material'
+  | 'purpose'
+  | 'brand'
+  | 'store'
+  | 'ageMonths'
+  | 'rating'
+  | 'hasPhoto'
+  | 'hasLink'
+  | 'hasAttachments';
+
+export type SortDirection = 'asc' | 'desc';
+
+export interface SortConfig {
+  field: SortField;
+  direction: SortDirection;
+}
+
+export interface FilterState {
+  search: string;
+  categoryIds: string[];
+  currencyCodes: string[];
+  sizes: string[];
+  materials: string[];
+  purposes: string[];
+  brands: string[];
+  stores: string[];
+  minPriceRub: string;
+  maxPriceRub: string;
+  maxAgeMonths: number | null;
+  minAgeMonths: number | null;
+  minRating: number | null;
+  onlyWithPhoto: boolean;
+  onlyWithLink: boolean;
+  onlyWithPrice: boolean;
+  onlyWithAttachments: boolean;
+}
+
+export interface SizeChartEntry {
+  id: string;
+  size: string;
+  ageLabel: string;
+}
+
+export interface AppSettings {
+  categories: Category[];
+  currencies: Currency[];
+  sizeChart: SizeChartEntry[];
+  secondaryCurrencyForRub: string;
+  showCompletedTodos: boolean;
+  showArchivedTodos?: boolean;
+  todoStrikethroughDone?: boolean;
+  todoLists?: TodoListConfig[];
+  todoSections?: Record<string, string[]>;
+  collapsedTodoSections?: Record<string, boolean>;
+  showArchivedActual?: boolean;
+  hospitalStrikethroughPacked?: boolean;
+  hiddenOtherTools?: OtherToolId[];
+  hospitalLists?: HospitalListConfig[];
+  hospitalSections?: Record<string, string[]>;
+  collapsedHospitalSections?: Record<string, boolean>;
+}

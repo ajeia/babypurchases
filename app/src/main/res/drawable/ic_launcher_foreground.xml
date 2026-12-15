@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Baby onesie centered within Android adaptive icon 66dp safe zone -->
+    <path
+        android:fillColor="#FEFDF9"
+        android:pathData="M41.2,27.8 C44.8,32.5 49.4,34.5 54,34.5 C58.6,34.5 63.2,32.5 66.8,27.8 L74.4,30.2 L84.5,42.5 L76.6,51.8 L70.6,46.8 V64.5 C70.6,69.8 67.5,74.4 60.8,78.6 C58.6,79.9 56.3,80.6 54,80.6 C51.7,80.6 49.4,79.9 47.2,78.6 C40.5,74.4 37.4,69.8 37.4,64.5 V46.8 L31.4,51.8 L23.5,42.5 L33.6,30.2 Z" />
+    <!-- Neckline accent -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M42.8,28.2 C45.9,33.2 49.9,35.6 54,35.6 C58.1,35.6 62.1,33.2 65.2,28.2"
+        android:strokeWidth="2.6"
+        android:strokeColor="#C7F3F6"
+        android:strokeLineCap="round" />
+    <!-- Pastel heart on chest -->
+    <path
+        android:fillColor="#FADCFE"
+        android:pathData="M54,62.8 C54,62.8 45.2,57.2 45.2,50.5 C45.2,47.2 47.8,44.6 50.8,44.6 C52.6,44.6 53.6,45.6 54,46.6 C54.4,45.6 55.4,44.6 57.2,44.6 C60.2,44.6 62.8,47.2 62.8,50.5 C62.8,57.2 54,62.8 54,62.8 Z"
+        android:strokeWidth="1.5"
+        android:strokeColor="#838BCC"
+        android:strokeLineJoin="round" />
+    <!-- Bottom snaps -->
+    <path
+        android:fillColor="#838BCC"
+        android:pathData="M51.2,75.4 a1.4,1.4 0 1,0 0.01,0 Z" />
+    <path
+        android:fillColor="#838BCC"
+        android:pathData="M56.8,75.4 a1.4,1.4 0 1,0 0.01,0 Z" />
+</vector>

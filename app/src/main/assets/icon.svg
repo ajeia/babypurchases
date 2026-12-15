@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#838BCC"/>
+  <!-- Cute baby onesie silhouette -->
+  <path d="M188 122C206 146 230 156 256 156C282 156 306 146 324 122L364 134L416 196L376 244L344 218V308C344 334 328 358 292 380C281 387 269 390 256 390C243 390 231 387 220 380C184 358 168 334 168 308V218L136 244L96 196L148 134L188 122Z" fill="#FEFDF9"/>
+  <!-- Soft sky-blue neckline -->
+  <path d="M196 124C212 150 233 162 256 162C279 162 300 150 316 124" stroke="#C7F3F6" stroke-width="14" stroke-linecap="round"/>
+  <!-- Pastel pink heart on chest -->
+  <path d="M256 300C256 300 212 272 212 238C212 221 225 208 240 208C249 208 254 213 256 218C258 213 263 208 272 208C287 208 300 221 300 238C300 272 256 300 256 300Z" fill="#FADCFE" stroke="#838BCC" stroke-width="8" stroke-linejoin="round"/>
+  <!-- Bottom snaps -->
+  <circle cx="242" cy="364" r="7" fill="#838BCC"/>
+  <circle cx="270" cy="364" r="7" fill="#838BCC"/>
+</svg>
