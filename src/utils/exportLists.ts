@@ -2,6 +2,7 @@ import * as XLSX from 'xlsx';
 import { DEFAULT_TODO_LISTS } from '../db/storage';
 import {
   AppSettings,
+  BloodPressureEntry,
   Category,
   Currency,
   HospitalItem,
@@ -14,6 +15,20 @@ import {
 import { formatAgeLimit } from './age';
 import { convertToRub, formatMoney } from './currency';
 import { getItemPhotos } from './image';
+import {
+  analyzeBloodPressure,
+  buildPressureInsights,
+  classifyPressure,
+  formatBpDate,
+  formatBpDateTime,
+  getPressureCategoryLabel,
+  getTimeSlotHours,
+  getTimeSlotLabel,
+  PressureCategory,
+  PressureReportLang,
+  PressureThreshold,
+  resolvePressureThreshold,
+} from './pressureAnalytics';
 import { formatShortDateLabel, getRecurrenceShortLabel } from './todoRecurrence';
 import { calculateUnitPrice, formatCompactUnits, formatUnitPrice } from './units';
 
@@ -22,6 +37,7 @@ export type ExportScope =
   | 'actual'
   | 'todos'
   | 'notes'
+  | 'pressure'
   | `hospital:${string}`;
 
 export interface ExportDataset {
@@ -29,6 +45,7 @@ export interface ExportDataset {
   todos: TodoItem[];
   hospitalItems: HospitalItem[];
   notes?: NoteItem[];
+  pressureEntries?: BloodPressureEntry[];
   settings: AppSettings;
 }
 
@@ -364,6 +381,48 @@ export function buildExcelBytes(
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [{ wch: 11 }, { wch: 28 }, { wch: 52 }, { wch: 14 }];
       XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName('Заметки', usedSheetNames));
+    } else if (scope === 'pressure') {
+      const bpThreshold = resolvePressureThreshold({
+        sys: dataset.settings.pressureThresholdSys,
+        dia: dataset.settings.pressureThresholdDia,
+      });
+      const bpList = [...(dataset.pressureEntries || [])].sort(
+        (a, b) => a.measuredAt - b.measuredAt
+      );
+      const aoa: (string | number)[][] = [
+        [
+          'Дата и время',
+          'Верхнее (SYS)',
+          'Нижнее (DIA)',
+          'Пульс',
+          'Рука',
+          'Оценка',
+          'Комментарий',
+        ],
+      ];
+      for (const entry of bpList) {
+        const cat = classifyPressure(entry.systolic, entry.diastolic, bpThreshold);
+        aoa.push([
+          formatBpDateTime(entry.measuredAt, 'ru'),
+          entry.systolic,
+          entry.diastolic,
+          entry.pulse ?? '',
+          entry.arm === 'left' ? 'Левая' : entry.arm === 'right' ? 'Правая' : '',
+          getPressureCategoryLabel(cat, 'ru', bpThreshold),
+          entry.note || '',
+        ]);
+      }
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = [
+        { wch: 20 },
+        { wch: 14 },
+        { wch: 14 },
+        { wch: 10 },
+        { wch: 10 },
+        { wch: 16 },
+        { wch: 34 },
+      ];
+      XLSX.utils.book_append_sheet(wb, ws, sanitizeSheetName('Давление', usedSheetNames));
     } else if (scope.startsWith('hospital:')) {
       const listId = scope.slice('hospital:'.length);
       const listMeta: HospitalListConfig | undefined = hospitalLists.find(
@@ -599,7 +658,11 @@ function wrapCanvasText(
   return lines;
 }
 
-function createPdfPageCanvas(pageNum: number): {
+function createPdfPageCanvas(
+  pageNum: number,
+  lang: PressureReportLang = 'ru',
+  brandOverride?: string
+): {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
 } {
@@ -618,9 +681,17 @@ function createPdfPageCanvas(pageNum: number): {
   ctx.fillStyle = '#8C90AB';
   ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('Малыш', MARGIN_X, PAGE_H - 34);
+  ctx.fillText(
+    brandOverride || (lang === 'en' ? 'Blood Pressure Diary' : 'Малыш'),
+    MARGIN_X,
+    PAGE_H - 34
+  );
   ctx.textAlign = 'right';
-  ctx.fillText(`Стр. ${pageNum}`, PAGE_W - MARGIN_X, PAGE_H - 34);
+  ctx.fillText(
+    lang === 'en' ? `Page ${pageNum}` : `Стр. ${pageNum}`,
+    PAGE_W - MARGIN_X,
+    PAGE_H - 34
+  );
   ctx.textAlign = 'left';
 
   return { canvas, ctx };
@@ -1333,7 +1404,686 @@ export async function buildPdfBytes(
           y += 12;
         }
       }
+    } else if (scope === 'pressure') {
+      const cursor = { page, pageNum, y };
+      renderBloodPressureReportSection({
+        entries: dataset.pressureEntries || [],
+        lang: 'ru',
+        threshold: resolvePressureThreshold({
+          sys: dataset.settings.pressureThresholdSys,
+          dia: dataset.settings.pressureThresholdDia,
+        }),
+        pages,
+        cursor,
+      });
+      page = cursor.page;
+      pageNum = cursor.pageNum;
+      y = cursor.y;
     }
+  });
+
+  const jpegPages = pages.map((canvas) => {
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.88);
+    const b64 = dataUrl.split(',')[1] || '';
+    return base64ToUint8(b64);
+  });
+
+  return assembleJpegPagesToPdf(jpegPages);
+}
+
+function getPressureCategoryColor(cat: PressureCategory): string {
+  switch (cat) {
+    case 'high2':
+      return '#DC2626';
+    case 'high1':
+      return '#D97706';
+    case 'elevated':
+      return '#838BCC';
+    case 'low':
+      return '#4E88B8';
+    case 'normal':
+    default:
+      return '#232642';
+  }
+}
+
+function renderBloodPressureReportSection(params: {
+  entries: BloodPressureEntry[];
+  lang: PressureReportLang;
+  threshold?: Partial<PressureThreshold>;
+  patientName?: string;
+  dateFromLabel?: string;
+  dateToLabel?: string;
+  pages: HTMLCanvasElement[];
+  cursor: {
+    page: { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D };
+    pageNum: number;
+    y: number;
+  };
+}): void {
+  const {
+    entries,
+    lang,
+    threshold: rawThreshold,
+    patientName,
+    dateFromLabel,
+    dateToLabel,
+    pages,
+    cursor,
+  } = params;
+  const isEn = lang === 'en';
+  const threshold = resolvePressureThreshold(rawThreshold);
+  const thrLabel = `${threshold.sys}/${threshold.dia}`;
+  const sortedAsc = [...entries].sort((a, b) => a.measuredAt - b.measuredAt);
+  const analytics = analyzeBloodPressure(sortedAsc, threshold);
+
+  const newPage = () => {
+    cursor.pageNum += 1;
+    cursor.page = createPdfPageCanvas(cursor.pageNum, lang);
+    pages.push(cursor.page.canvas);
+    cursor.y = MARGIN_TOP;
+    return cursor.page;
+  };
+
+  const ensureSpace = (needed: number) => {
+    if (cursor.y + needed > PAGE_H - MARGIN_BOTTOM) {
+      newPage();
+    }
+  };
+
+  const drawHeader = (title: string, subtitle?: string) => {
+    ensureSpace(100);
+    const { ctx } = cursor.page;
+    ctx.fillStyle = '#232642';
+    ctx.font = '700 34px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(title, MARGIN_X, cursor.y + 32);
+    cursor.y += 44;
+    if (subtitle) {
+      ctx.fillStyle = '#5D6182';
+      ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
+      const subLines = wrapCanvasText(ctx, subtitle, CONTENT_W);
+      for (const line of subLines) {
+        ctx.fillText(line, MARGIN_X, cursor.y + 18);
+        cursor.y += 26;
+      }
+      cursor.y += 4;
+    }
+    ctx.strokeStyle = '#B8AEE3';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN_X, cursor.y + 6);
+    ctx.lineTo(PAGE_W - MARGIN_X, cursor.y + 6);
+    ctx.stroke();
+    cursor.y += 24;
+  };
+
+  const generatedLabel = new Date().toLocaleDateString(isEn ? 'en-US' : 'ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+
+  const rangeText =
+    sortedAsc.length > 0
+      ? `${dateFromLabel || formatBpDate(sortedAsc[0].measuredAt, lang)} – ${
+          dateToLabel || formatBpDate(sortedAsc[sortedAsc.length - 1].measuredAt, lang)
+        }`
+      : isEn
+        ? 'No entries'
+        : 'Нет записей';
+
+  const subtitleParts = [
+    rangeText,
+    isEn ? `${sortedAsc.length} readings` : `Измерений: ${sortedAsc.length}`,
+    isEn ? `Target < ${thrLabel}` : `Порог ${thrLabel}`,
+    isEn ? `Generated ${generatedLabel}` : `Отчёт от ${generatedLabel}`,
+  ];
+  if (patientName?.trim()) {
+    subtitleParts.unshift(
+      isEn ? `Patient: ${patientName.trim()}` : `Пациент: ${patientName.trim()}`
+    );
+  }
+
+  drawHeader(
+    isEn ? 'Blood Pressure Diary' : 'Дневник артериального давления',
+    subtitleParts.join(' · ')
+  );
+
+  if (sortedAsc.length === 0) {
+    ensureSpace(50);
+    cursor.page.ctx.fillStyle = '#5D6182';
+    cursor.page.ctx.font = '400 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    cursor.page.ctx.fillText(
+      isEn
+        ? 'No blood pressure readings recorded for the selected period.'
+        : 'За выбранный период измерений давления нет.',
+      MARGIN_X,
+      cursor.y + 24
+    );
+    cursor.y += 48;
+    return;
+  }
+
+  // 1. 4-column Summary Metrics Strip
+  const summaryH = 122;
+  ensureSpace(summaryH + 18);
+  {
+    const { ctx } = cursor.page;
+    const y = cursor.y;
+    traceRoundedRect(ctx, MARGIN_X, y, CONTENT_W, summaryH, 14);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#B8AEE3';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    const colW = CONTENT_W / 4;
+    const cards = [
+      {
+        label: isEn ? 'Average' : 'Среднее',
+        value: `${analytics.avgSys}/${analytics.avgDia}`,
+        sub:
+          analytics.avgPulse !== null
+            ? isEn
+              ? `Pulse ${analytics.avgPulse} bpm`
+              : `Пульс ${analytics.avgPulse} уд/мин`
+            : isEn
+              ? 'mmHg'
+              : 'мм рт. ст.',
+        accent: '#232642',
+      },
+      {
+        label: isEn ? 'Peak (Max)' : 'Пик (макс.)',
+        value: analytics.maxSysEntry
+          ? `${analytics.maxSysEntry.systolic}/${analytics.maxSysEntry.diastolic}`
+          : '—',
+        sub: analytics.maxSysEntry
+          ? formatBpDateTime(analytics.maxSysEntry.measuredAt, lang, false)
+          : '',
+        accent:
+          analytics.maxSysEntry &&
+          (analytics.maxSysEntry.systolic >= threshold.sys ||
+            analytics.maxSysEntry.diastolic >= threshold.dia)
+            ? '#DC2626'
+            : '#838BCC',
+      },
+      {
+        label: isEn ? 'Lowest (Min)' : 'Минимум',
+        value: analytics.minSysEntry
+          ? `${analytics.minSysEntry.systolic}/${analytics.minSysEntry.diastolic}`
+          : '—',
+        sub: analytics.minSysEntry
+          ? formatBpDateTime(analytics.minSysEntry.measuredAt, lang, false)
+          : '',
+        accent: '#4E88B8',
+      },
+      {
+        label: isEn ? `Above ${thrLabel}` : `Выше ${thrLabel}`,
+        value: `${analytics.highThresholdCount} / ${analytics.count}`,
+        sub:
+          analytics.highThresholdCount === 0
+            ? isEn
+              ? `All < ${thrLabel}`
+              : `Все < ${thrLabel}`
+            : `${Math.round((analytics.highThresholdCount / analytics.count) * 100)}%`,
+        accent: analytics.highThresholdCount > 0 ? '#DC2626' : '#232642',
+      },
+    ];
+
+    cards.forEach((card, idx) => {
+      const cx = MARGIN_X + idx * colW;
+      if (idx > 0) {
+        ctx.strokeStyle = '#E5E1F5';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, y + 16);
+        ctx.lineTo(cx, y + summaryH - 16);
+        ctx.stroke();
+      }
+      ctx.fillStyle = '#5D6182';
+      ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(card.label, cx + 18, y + 32);
+
+      ctx.fillStyle = card.accent;
+      ctx.font = '700 31px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(card.value, cx + 18, y + 72);
+
+      ctx.fillStyle = '#5D6182';
+      ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(card.sub, cx + 18, y + 102);
+    });
+  }
+  cursor.y += summaryH + 22;
+
+  // 2. Blood Pressure Trend Chart
+  const chartBoxH = 385;
+  ensureSpace(chartBoxH + 22);
+  {
+    const { ctx } = cursor.page;
+    const y = cursor.y;
+    traceRoundedRect(ctx, MARGIN_X, y, CONTENT_W, chartBoxH, 14);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#B8AEE3';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.fillStyle = '#232642';
+    ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(
+      isEn ? 'Blood Pressure Trend (mmHg)' : 'График динамики давления (мм рт. ст.)',
+      MARGIN_X + 20,
+      y + 34
+    );
+
+    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#DC2626';
+    ctx.fillText(
+      isEn ? `-- ${thrLabel} limit` : `-- порог ${thrLabel}`,
+      MARGIN_X + CONTENT_W - 20,
+      y + 34
+    );
+    ctx.fillStyle = '#4E88B8';
+    ctx.fillText(
+      isEn ? '● Diastolic (DIA)' : '● Нижнее (DIA)',
+      MARGIN_X + CONTENT_W - 210,
+      y + 34
+    );
+    ctx.fillStyle = '#838BCC';
+    ctx.fillText(
+      isEn ? '● Systolic (SYS)' : '● Верхнее (SYS)',
+      MARGIN_X + CONTENT_W - 395,
+      y + 34
+    );
+    ctx.textAlign = 'left';
+
+    const plotLeft = MARGIN_X + 68;
+    const plotRight = MARGIN_X + CONTENT_W - 26;
+    const plotTop = y + 60;
+    const plotBottom = y + chartBoxH - 52;
+    const plotW = plotRight - plotLeft;
+    const plotH = plotBottom - plotTop;
+
+    const minVal = Math.min(...sortedAsc.map((e) => e.diastolic), Math.min(60, threshold.dia));
+    const maxVal = Math.max(...sortedAsc.map((e) => e.systolic), threshold.sys + 5);
+    const yMin = Math.floor((minVal - 10) / 10) * 10;
+    const yMax = Math.ceil((maxVal + 10) / 10) * 10;
+    const ySpan = Math.max(40, yMax - yMin);
+
+    const valToY = (v: number) => plotBottom - ((v - yMin) / ySpan) * plotH;
+
+    ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    for (let tick = Math.ceil(yMin / 20) * 20; tick <= yMax; tick += 20) {
+      const gy = valToY(tick);
+      ctx.strokeStyle = '#ECEAF6';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, gy);
+      ctx.lineTo(plotRight, gy);
+      ctx.stroke();
+
+      ctx.fillStyle = '#5D6182';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(tick), plotLeft - 10, gy + 5);
+    }
+    ctx.textAlign = 'left';
+
+    ctx.save();
+    ctx.setLineDash([7, 6]);
+    ctx.lineWidth = 1.5;
+    if (threshold.sys >= yMin && threshold.sys <= yMax) {
+      const yThrSys = valToY(threshold.sys);
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.55)';
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, yThrSys);
+      ctx.lineTo(plotRight, yThrSys);
+      ctx.stroke();
+    }
+    if (threshold.dia >= yMin && threshold.dia <= yMax) {
+      const yThrDia = valToY(threshold.dia);
+      ctx.strokeStyle = 'rgba(220, 38, 38, 0.35)';
+      ctx.beginPath();
+      ctx.moveTo(plotLeft, yThrDia);
+      ctx.lineTo(plotRight, yThrDia);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    ctx.strokeStyle = '#D5CEE9';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(plotLeft, plotTop);
+    ctx.lineTo(plotLeft, plotBottom);
+    ctx.lineTo(plotRight, plotBottom);
+    ctx.stroke();
+
+    const n = sortedAsc.length;
+    const pts = sortedAsc.map((entry, idx) => {
+      const x =
+        n === 1 ? plotLeft + plotW / 2 : plotLeft + (idx / (n - 1)) * plotW;
+      return {
+        x,
+        ySys: valToY(entry.systolic),
+        yDia: valToY(entry.diastolic),
+        entry,
+      };
+    });
+
+    ctx.strokeStyle = 'rgba(184, 174, 227, 0.55)';
+    ctx.lineWidth = n > 40 ? 2 : 3;
+    for (const pt of pts) {
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.ySys);
+      ctx.lineTo(pt.x, pt.yDia);
+      ctx.stroke();
+    }
+
+    if (pts.length > 1) {
+      ctx.strokeStyle = '#4E88B8';
+      ctx.lineWidth = 3;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.yDia);
+        else ctx.lineTo(pt.x, pt.yDia);
+      });
+      ctx.stroke();
+
+      ctx.strokeStyle = '#838BCC';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      pts.forEach((pt, idx) => {
+        if (idx === 0) ctx.moveTo(pt.x, pt.ySys);
+        else ctx.lineTo(pt.x, pt.ySys);
+      });
+      ctx.stroke();
+    }
+
+    const dotR = n > 45 ? 3.5 : 5;
+    for (const pt of pts) {
+      const isHigh =
+        pt.entry.systolic >= threshold.sys || pt.entry.diastolic >= threshold.dia;
+      ctx.fillStyle = isHigh ? '#DC2626' : '#838BCC';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.ySys, dotR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = isHigh ? '#DC2626' : '#4E88B8';
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.yDia, dotR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    const maxLabels = Math.min(6, n);
+    const labelIndices = new Set<number>();
+    if (maxLabels === 1) {
+      labelIndices.add(0);
+    } else {
+      for (let i = 0; i < maxLabels; i += 1) {
+        labelIndices.add(Math.round((i / (maxLabels - 1)) * (n - 1)));
+      }
+    }
+    ctx.fillStyle = '#5D6182';
+    ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
+    labelIndices.forEach((idx) => {
+      const pt = pts[idx];
+      const lbl = formatBpDate(pt.entry.measuredAt, lang, false);
+      ctx.textAlign = idx === 0 && n > 1 ? 'left' : idx === n - 1 && n > 1 ? 'right' : 'center';
+      ctx.fillText(lbl, pt.x, plotBottom + 26);
+    });
+    ctx.textAlign = 'left';
+
+    cursor.y += chartBoxH + 24;
+  }
+
+  // 3. Measurement Table
+  const drawTableHeader = () => {
+    const { ctx } = cursor.page;
+    const y = cursor.y;
+    ctx.fillStyle = '#E5F0FA';
+    ctx.fillRect(MARGIN_X, y, CONTENT_W, 42);
+    ctx.fillStyle = '#232642';
+    ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText('#', MARGIN_X + 12, y + 27);
+    ctx.fillText(isEn ? 'Date & Time' : 'Дата и время', MARGIN_X + 54, y + 27);
+    ctx.fillText(isEn ? 'BP (mmHg)' : 'Давление', MARGIN_X + 265, y + 27);
+    ctx.fillText(isEn ? 'Pulse' : 'Пульс', MARGIN_X + 415, y + 27);
+    ctx.fillText(isEn ? 'Arm' : 'Рука', MARGIN_X + 515, y + 27);
+    ctx.fillText(isEn ? 'Category' : 'Оценка', MARGIN_X + 615, y + 27);
+    ctx.fillText(isEn ? 'Notes' : 'Заметка', MARGIN_X + 800, y + 27);
+    cursor.y += 42;
+  };
+
+  ensureSpace(120);
+  cursor.page.ctx.fillStyle = '#232642';
+  cursor.page.ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+  cursor.page.ctx.fillText(isEn ? 'Measurement Log' : 'Таблица измерений', MARGIN_X, cursor.y + 24);
+  cursor.y += 38;
+  drawTableHeader();
+
+  sortedAsc.forEach((entry, idx) => {
+    const cat = classifyPressure(entry.systolic, entry.diastolic, threshold);
+    const catLabel = getPressureCategoryLabel(cat, lang, threshold);
+    const armLabel =
+      entry.arm === 'left'
+        ? isEn
+          ? 'Left'
+          : 'Левая'
+        : entry.arm === 'right'
+          ? isEn
+            ? 'Right'
+            : 'Правая'
+          : '—';
+    const noteText = entry.note?.trim() || '—';
+    cursor.page.ctx.font = '400 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    const noteLines = wrapCanvasText(cursor.page.ctx, noteText, CONTENT_W - 810);
+    const rowH = Math.max(44, 14 + noteLines.length * 24 + 8);
+
+    if (cursor.y + rowH > PAGE_H - MARGIN_BOTTOM) {
+      newPage();
+      drawTableHeader();
+    }
+
+    const { ctx } = cursor.page;
+    const y = cursor.y;
+    if (idx % 2 === 1) {
+      ctx.fillStyle = '#F6F7FC';
+      ctx.fillRect(MARGIN_X, y, CONTENT_W, rowH);
+    }
+
+    ctx.strokeStyle = '#ECEAF6';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(MARGIN_X, y + rowH);
+    ctx.lineTo(MARGIN_X + CONTENT_W, y + rowH);
+    ctx.stroke();
+
+    ctx.fillStyle = '#5D6182';
+    ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(String(idx + 1), MARGIN_X + 12, y + 28);
+
+    ctx.fillStyle = '#232642';
+    ctx.fillText(formatBpDateTime(entry.measuredAt, lang, true), MARGIN_X + 54, y + 28);
+
+    ctx.fillStyle = getPressureCategoryColor(cat);
+    ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(`${entry.systolic}/${entry.diastolic}`, MARGIN_X + 265, y + 28);
+
+    ctx.fillStyle = '#232642';
+    ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(entry.pulse ? String(entry.pulse) : '—', MARGIN_X + 415, y + 28);
+
+    ctx.fillStyle = '#5D6182';
+    ctx.fillText(armLabel, MARGIN_X + 515, y + 28);
+
+    ctx.fillStyle = getPressureCategoryColor(cat);
+    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.fillText(catLabel, MARGIN_X + 615, y + 28);
+
+    ctx.fillStyle = '#5D6182';
+    ctx.font = '400 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    let ny = y + 28;
+    for (const line of noteLines) {
+      ctx.fillText(line, MARGIN_X + 800, ny);
+      ny += 24;
+    }
+
+    cursor.y += rowH;
+  });
+
+  // 4. Conclusions at the END of the report — clean 2-column metric cards + time-of-day cards
+  const insights = buildPressureInsights(analytics, lang);
+  if (insights.length > 0 || analytics.timeSlots.length > 0) {
+    cursor.y += 28;
+
+    const cardGap = 16;
+    const cardW = (CONTENT_W - cardGap) / 2;
+    const cardH = 104;
+    const rowsCount = Math.ceil(insights.length / 2);
+    const firstRowNeeded = 52 + (rowsCount > 0 ? cardH + 14 : 0);
+
+    ensureSpace(firstRowNeeded);
+
+    cursor.page.ctx.fillStyle = '#232642';
+    cursor.page.ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    cursor.page.ctx.fillText(
+      isEn ? 'Summary & Key Findings' : 'Выводы и пиковые показатели',
+      MARGIN_X,
+      cursor.y + 24
+    );
+    cursor.y += 42;
+
+    for (let i = 0; i < insights.length; i += 2) {
+      ensureSpace(cardH + 14);
+      const { ctx } = cursor.page;
+      const rowItems = [insights[i], insights[i + 1]].filter(Boolean);
+
+      rowItems.forEach((item, colIdx) => {
+        const cx = MARGIN_X + colIdx * (cardW + cardGap);
+        const cy = cursor.y;
+        const isAlert = item.tone === 'alert';
+
+        traceRoundedRect(ctx, cx, cy, cardW, cardH, 12);
+        ctx.fillStyle = isAlert ? '#FEF2F2' : '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = isAlert ? '#FCA5A5' : '#B8AEE3';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.fillStyle = '#5D6182';
+        ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(item.label, cx + 18, cy + 28);
+
+        ctx.fillStyle =
+          item.tone === 'alert'
+            ? '#DC2626'
+            : item.tone === 'accent'
+              ? '#838BCC'
+              : '#232642';
+        ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(item.value, cx + 18, cy + 62);
+
+        if (item.detail) {
+          ctx.fillStyle = '#5D6182';
+          ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
+          ctx.fillText(item.detail, cx + 18, cy + 88);
+        }
+      });
+
+      cursor.y += cardH + 14;
+    }
+
+    if (analytics.timeSlots.length > 0) {
+      const slotSectionH = 38 + 96;
+      ensureSpace(slotSectionH + 12);
+      const { ctx } = cursor.page;
+
+      ctx.fillStyle = '#5D6182';
+      ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.fillText(
+        isEn ? 'Average by Time of Day' : 'Среднее по времени суток',
+        MARGIN_X,
+        cursor.y + 22
+      );
+      cursor.y += 36;
+
+      const slots = analytics.timeSlots;
+      const slotGap = 14;
+      const slotW = (CONTENT_W - (slots.length - 1) * slotGap) / slots.length;
+      const slotH = 96;
+
+      slots.forEach((slot, sIdx) => {
+        const sx = MARGIN_X + sIdx * (slotW + slotGap);
+        const sy = cursor.y;
+        const isPeak = analytics.peakTimeSlot?.id === slot.id && slots.length > 1;
+
+        traceRoundedRect(ctx, sx, sy, slotW, slotH, 12);
+        ctx.fillStyle = isPeak ? '#FADCFE' : '#FFFFFF';
+        ctx.fill();
+        ctx.strokeStyle = isPeak ? '#838BCC' : '#B8AEE3';
+        ctx.lineWidth = isPeak ? 1.8 : 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#5D6182';
+        ctx.font = '600 16px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(
+          `${getTimeSlotLabel(slot.id, lang)} · ${getTimeSlotHours(slot.id)}`,
+          sx + 16,
+          sy + 26
+        );
+
+        ctx.fillStyle = '#232642';
+        ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.fillText(`${slot.avgSys}/${slot.avgDia}`, sx + 16, sy + 58);
+
+        ctx.fillStyle = '#5D6182';
+        ctx.font = '500 15px "Plus Jakarta Sans", system-ui, sans-serif';
+        const subText = isEn
+          ? `max ${slot.maxSys}/${slot.maxDia} · ${slot.count}x`
+          : `макс. ${slot.maxSys}/${slot.maxDia} · ${slot.count} изм.`;
+        ctx.fillText(subText, sx + 16, sy + 82);
+      });
+
+      cursor.y += slotH + 14;
+    }
+  }
+}
+
+export async function buildBloodPressurePdfBytes(
+  entries: BloodPressureEntry[],
+  options: {
+    lang?: PressureReportLang;
+    thresholdSys?: number;
+    thresholdDia?: number;
+    patientName?: string;
+    dateFromLabel?: string;
+    dateToLabel?: string;
+  } = {}
+): Promise<Uint8Array> {
+  const lang: PressureReportLang = options.lang || 'ru';
+  const pages: HTMLCanvasElement[] = [];
+  const firstPage = createPdfPageCanvas(1, lang);
+  pages.push(firstPage.canvas);
+  const cursor = {
+    pageNum: 1,
+    page: firstPage,
+    y: MARGIN_TOP,
+  };
+
+  renderBloodPressureReportSection({
+    entries,
+    lang,
+    threshold: {
+      sys: options.thresholdSys,
+      dia: options.thresholdDia,
+    },
+    patientName: options.patientName,
+    dateFromLabel: options.dateFromLabel,
+    dateToLabel: options.dateToLabel,
+    pages,
+    cursor,
   });
 
   const jpegPages = pages.map((canvas) => {

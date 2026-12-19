@@ -41,30 +41,40 @@ import {
   DEFAULT_TODO_LISTS,
   deleteHospitalItem,
   deleteHospitalItemsBatch,
+  deleteKickEntry,
   deleteNoteItem,
+  deletePressureEntry,
   deletePurchaseItem,
   deleteTodoItem,
   deleteTodoItemsBatch,
   deleteTrashEntry,
+  deleteWaterEntry,
   loadAllData,
+  normalizeOtherToolsOrder,
+  normalizePressureThreshold,
   replaceAllData,
   saveHospitalItem,
   saveHospitalItemsBatch,
+  saveKickEntry,
   saveNoteItem,
+  savePressureEntry,
   savePurchaseItem,
   saveSettings,
   saveTodoItem,
   saveTodoItemsBatch,
   saveTrashEntriesBatch,
   saveTrashEntry,
+  saveWaterEntry,
   sortSizeChart,
 } from './db/storage';
 import {
   AppSettings,
+  BloodPressureEntry,
   FilterState,
   HospitalCountry,
   HospitalItem,
   HospitalListConfig,
+  KickEntry,
   MainTab,
   NoteItem,
   PurchaseItem,
@@ -73,6 +83,7 @@ import {
   TodoListConfig,
   TodoListId,
   TrashEntry,
+  WaterEntry,
 } from './types';
 import { convertFromRub, convertToRub, formatMoney } from './utils/currency';
 import { getItemPhotos } from './utils/image';
@@ -89,6 +100,9 @@ export default function App() {
   const [todos, setTodos] = useState<TodoItem[]>([]);
   const [hospitalItems, setHospitalItems] = useState<HospitalItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
+  const [pressureEntries, setPressureEntries] = useState<BloodPressureEntry[]>([]);
+  const [waterEntries, setWaterEntries] = useState<WaterEntry[]>([]);
+  const [kickEntries, setKickEntries] = useState<KickEntry[]>([]);
   const [trash, setTrash] = useState<TrashEntry[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
@@ -101,9 +115,17 @@ export default function App() {
   const [actualCategoryId, setActualCategoryId] = useState<string | 'all'>('all');
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState(false);
 
-  // Sort & filter state
-  const [sort, setSort] = useState<SortConfig>({ field: 'createdAt', direction: 'desc' });
-  const [filter, setFilter] = useState<FilterState>(EMPTY_FILTER);
+  // Sort & filter state (independent for Planned and Actual tabs)
+  const [plannedSort, setPlannedSort] = useState<SortConfig>({
+    field: 'createdAt',
+    direction: 'desc',
+  });
+  const [actualSort, setActualSort] = useState<SortConfig>({
+    field: 'createdAt',
+    direction: 'desc',
+  });
+  const [plannedFilter, setPlannedFilter] = useState<FilterState>(EMPTY_FILTER);
+  const [actualFilter, setActualFilter] = useState<FilterState>(EMPTY_FILTER);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [isSortOpen, setIsSortOpen] = useState(false);
 
@@ -161,6 +183,9 @@ export default function App() {
         todos: loadedTodos,
         hospitalItems: loadedHospital,
         notes: loadedNotes,
+        pressureEntries: loadedPressure,
+        waterEntries: loadedWater,
+        kickEntries: loadedKicks,
         trash: loadedTrash,
         settings: loadedSettings,
       }) => {
@@ -168,6 +193,9 @@ export default function App() {
         setTodos(loadedTodos);
         setHospitalItems(loadedHospital);
         setNotes(loadedNotes);
+        setPressureEntries(loadedPressure);
+        setWaterEntries(loadedWater);
+        setKickEntries(loadedKicks);
         setTrash(loadedTrash);
         setSettings(loadedSettings);
         setIsLoaded(true);
@@ -244,6 +272,56 @@ export default function App() {
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
   }, [items]);
 
+  const activeTabItems = useMemo(
+    () => (activeTab === 'actual' ? actualItems : plannedItems),
+    [activeTab, actualItems, plannedItems]
+  );
+
+  const filterAvailableSizes = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of activeTabItems) {
+      const trimmed = item.size?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+  }, [activeTabItems]);
+
+  const filterAvailableMaterials = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of activeTabItems) {
+      const trimmed = item.material?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [activeTabItems]);
+
+  const filterAvailablePurposes = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of activeTabItems) {
+      const trimmed = item.purpose?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [activeTabItems]);
+
+  const filterAvailableBrands = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of activeTabItems) {
+      const trimmed = item.brand?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [activeTabItems]);
+
+  const filterAvailableStores = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of activeTabItems) {
+      const trimmed = item.store?.trim();
+      if (trimmed) set.add(trimmed);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [activeTabItems]);
+
   useEffect(() => {
     if (
       actualCategoryId !== 'all' &&
@@ -267,6 +345,24 @@ export default function App() {
       setPlannedCategoryId(id);
     } else if (activeTab === 'actual') {
       setActualCategoryId(id);
+    }
+  };
+
+  const sort = activeTab === 'actual' ? actualSort : plannedSort;
+  const setSort = (next: SortConfig) => {
+    if (activeTab === 'actual') {
+      setActualSort(next);
+    } else if (activeTab === 'planned') {
+      setPlannedSort(next);
+    }
+  };
+
+  const filter = activeTab === 'actual' ? actualFilter : plannedFilter;
+  const setFilter = (next: FilterState) => {
+    if (activeTab === 'actual') {
+      setActualFilter(next);
+    } else if (activeTab === 'planned') {
+      setPlannedFilter(next);
     }
   };
 
@@ -642,6 +738,9 @@ export default function App() {
       todos: importedTodos,
       hospitalItems: importedHospitalItems,
       notes: importedNotes,
+      pressure: importedPressure,
+      water: importedWater,
+      kicks: importedKicks,
       trash: importedTrash,
     } = payload;
 
@@ -649,6 +748,9 @@ export default function App() {
     const hasTodos = Array.isArray(importedTodos);
     const hasHospital = Array.isArray(importedHospitalItems);
     const hasNotes = Array.isArray(importedNotes);
+    const hasPressure = Array.isArray(importedPressure);
+    const hasWater = Array.isArray(importedWater);
+    const hasKicks = Array.isArray(importedKicks);
     const hasTrash = Array.isArray(importedTrash);
 
     if (importMode === 'replace') {
@@ -713,6 +815,21 @@ export default function App() {
         hiddenOtherTools: Array.isArray(importedSettings.hiddenOtherTools)
           ? importedSettings.hiddenOtherTools
           : settings.hiddenOtherTools,
+        otherToolsOrder: Array.isArray(importedSettings.otherToolsOrder)
+          ? normalizeOtherToolsOrder(importedSettings.otherToolsOrder)
+          : settings.otherToolsOrder,
+        ...(hasPressure
+          ? (() => {
+              const norm = normalizePressureThreshold(
+                importedSettings.pressureThresholdSys,
+                importedSettings.pressureThresholdDia
+              );
+              return {
+                pressureThresholdSys: norm.sys,
+                pressureThresholdDia: norm.dia,
+              };
+            })()
+          : {}),
       };
       await replaceAllData(
         hasPurchases ? importedItems : undefined,
@@ -720,7 +837,10 @@ export default function App() {
         hasTodos ? importedTodos : undefined,
         hasHospital ? importedHospitalItems : undefined,
         hasTrash ? importedTrash : undefined,
-        hasNotes ? importedNotes : undefined
+        hasNotes ? importedNotes : undefined,
+        hasPressure ? importedPressure : undefined,
+        hasWater ? importedWater : undefined,
+        hasKicks ? importedKicks : undefined
       );
       if (hasPurchases && importedItems) setItems(importedItems);
       setSettings(normalizedSettings);
@@ -735,6 +855,15 @@ export default function App() {
             return b.updatedAt - a.updatedAt;
           })
         );
+      }
+      if (hasPressure && importedPressure) {
+        setPressureEntries([...importedPressure].sort((a, b) => b.measuredAt - a.measuredAt));
+      }
+      if (hasWater && importedWater) {
+        setWaterEntries([...importedWater].sort((a, b) => b.measuredAt - a.measuredAt));
+      }
+      if (hasKicks && importedKicks) {
+        setKickEntries([...importedKicks].sort((a, b) => b.measuredAt - a.measuredAt));
       }
       if (hasTrash && importedTrash) {
         setTrash([...importedTrash].sort((a, b) => b.deletedAt - a.deletedAt));
@@ -768,6 +897,30 @@ export default function App() {
           return b.updatedAt - a.updatedAt;
         })
       : notes;
+
+    const existingPressureIds = new Set(pressureEntries.map((p) => p.id));
+    const mergedPressure = hasPressure && importedPressure
+      ? [
+          ...pressureEntries,
+          ...importedPressure.filter((p) => !existingPressureIds.has(p.id)),
+        ].sort((a, b) => b.measuredAt - a.measuredAt)
+      : pressureEntries;
+
+    const existingWaterIds = new Set(waterEntries.map((w) => w.id));
+    const mergedWater = hasWater && importedWater
+      ? [
+          ...waterEntries,
+          ...importedWater.filter((w) => !existingWaterIds.has(w.id)),
+        ].sort((a, b) => b.measuredAt - a.measuredAt)
+      : waterEntries;
+
+    const existingKickIds = new Set(kickEntries.map((k) => k.id));
+    const mergedKicks = hasKicks && importedKicks
+      ? [
+          ...kickEntries,
+          ...importedKicks.filter((k) => !existingKickIds.has(k.id)),
+        ].sort((a, b) => b.measuredAt - a.measuredAt)
+      : kickEntries;
 
     const existingTrashIds = new Set(trash.map((tr) => tr.id));
     const mergedTrash = hasTrash && importedTrash
@@ -894,12 +1047,18 @@ export default function App() {
       hasTodos ? mergedTodos : undefined,
       hasHospital ? mergedHospitalItems : undefined,
       hasTrash ? mergedTrash : undefined,
-      hasNotes ? mergedNotes : undefined
+      hasNotes ? mergedNotes : undefined,
+      hasPressure ? mergedPressure : undefined,
+      hasWater ? mergedWater : undefined,
+      hasKicks ? mergedKicks : undefined
     );
     setItems(mergedItems);
     setTodos(mergedTodos);
     setHospitalItems(mergedHospitalItems);
     setNotes(mergedNotes);
+    setPressureEntries(mergedPressure);
+    setWaterEntries(mergedWater);
+    setKickEntries(mergedKicks);
     setTrash(mergedTrash);
     setSettings(mergedSettings);
   };
@@ -1433,6 +1592,141 @@ export default function App() {
     }
   };
 
+  // Blood pressure handlers
+  const handleSavePressureEntry = async (
+    draft: Omit<BloodPressureEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextEntry: BloodPressureEntry = {
+      id: draft.id || createId('bp'),
+      measuredAt: draft.measuredAt,
+      systolic: draft.systolic,
+      diastolic: draft.diastolic,
+      pulse: draft.pulse ?? null,
+      arm: draft.arm || undefined,
+      note: draft.note?.trim() || undefined,
+      createdAt: draft.createdAt || now,
+    };
+    await savePressureEntry(nextEntry);
+    setPressureEntries((prev) => {
+      const exists = prev.some((p) => p.id === nextEntry.id);
+      const updated = exists
+        ? prev.map((p) => (p.id === nextEntry.id ? nextEntry : p))
+        : [nextEntry, ...prev];
+      return [...updated].sort((a, b) => b.measuredAt - a.measuredAt);
+    });
+  };
+
+  const handleDeletePressureEntry = async (id: string) => {
+    const target = pressureEntries.find((p) => p.id === id);
+    await deletePressureEntry(id);
+    setPressureEntries((prev) => prev.filter((p) => p.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'pressure',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  const handleUpdatePressureThreshold = async (sys: number, dia: number) => {
+    const norm = normalizePressureThreshold(sys, dia);
+    await handleSaveSettings({
+      ...settings,
+      pressureThresholdSys: norm.sys,
+      pressureThresholdDia: norm.dia,
+    });
+  };
+
+  // Water intake handlers
+  const handleSaveWaterEntry = async (
+    draft: Omit<WaterEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextEntry: WaterEntry = {
+      id: draft.id || createId('water'),
+      measuredAt: draft.measuredAt,
+      amountMl: draft.amountMl,
+      note: draft.note?.trim() || undefined,
+      createdAt: draft.createdAt || now,
+    };
+    await saveWaterEntry(nextEntry);
+    setWaterEntries((prev) => {
+      const exists = prev.some((w) => w.id === nextEntry.id);
+      const updated = exists
+        ? prev.map((w) => (w.id === nextEntry.id ? nextEntry : w))
+        : [nextEntry, ...prev];
+      return [...updated].sort((a, b) => b.measuredAt - a.measuredAt);
+    });
+  };
+
+  const handleDeleteWaterEntry = async (id: string) => {
+    const target = waterEntries.find((w) => w.id === id);
+    await deleteWaterEntry(id);
+    setWaterEntries((prev) => prev.filter((w) => w.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'water',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
+  // Baby kicks / movements handlers
+  const handleSaveKickEntry = async (
+    draft: Omit<KickEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextEntry: KickEntry = {
+      id: draft.id || createId('kick'),
+      measuredAt: draft.measuredAt,
+      intensity: draft.intensity || undefined,
+      note: draft.note?.trim() || undefined,
+      createdAt: draft.createdAt || now,
+    };
+    await saveKickEntry(nextEntry);
+    setKickEntries((prev) => {
+      const exists = prev.some((k) => k.id === nextEntry.id);
+      const updated = exists
+        ? prev.map((k) => (k.id === nextEntry.id ? nextEntry : k))
+        : [nextEntry, ...prev];
+      return [...updated].sort((a, b) => b.measuredAt - a.measuredAt);
+    });
+  };
+
+  const handleDeleteKickEntry = async (id: string) => {
+    const target = kickEntries.find((k) => k.id === id);
+    await deleteKickEntry(id);
+    setKickEntries((prev) => prev.filter((k) => k.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'kicks',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
   // Trash restore & delete handlers
   const handleRestoreTrash = async (entryId: string) => {
     const entry = trash.find((e) => e.id === entryId);
@@ -1524,6 +1818,33 @@ export default function App() {
         : entry.item;
       await saveHospitalItem(restored);
       setHospitalItems((prev) => [...prev, restored].sort((a, b) => a.order - b.order));
+    } else if (entry.kind === 'pressure') {
+      const exists = pressureEntries.some((p) => p.id === entry.item.id);
+      const restored: BloodPressureEntry = exists
+        ? { ...entry.item, id: createId('bp') }
+        : entry.item;
+      await savePressureEntry(restored);
+      setPressureEntries((prev) =>
+        [restored, ...prev].sort((a, b) => b.measuredAt - a.measuredAt)
+      );
+    } else if (entry.kind === 'water') {
+      const exists = waterEntries.some((w) => w.id === entry.item.id);
+      const restored: WaterEntry = exists
+        ? { ...entry.item, id: createId('water') }
+        : entry.item;
+      await saveWaterEntry(restored);
+      setWaterEntries((prev) =>
+        [restored, ...prev].sort((a, b) => b.measuredAt - a.measuredAt)
+      );
+    } else if (entry.kind === 'kicks') {
+      const exists = kickEntries.some((k) => k.id === entry.item.id);
+      const restored: KickEntry = exists
+        ? { ...entry.item, id: createId('kick') }
+        : entry.item;
+      await saveKickEntry(restored);
+      setKickEntries((prev) =>
+        [restored, ...prev].sort((a, b) => b.measuredAt - a.measuredAt)
+      );
     }
 
     await deleteTrashEntry(entryId);
@@ -1757,9 +2078,15 @@ export default function App() {
                       ? 'В роддом'
                       : activeOtherTool === 'notes'
                         ? 'Заметки'
-                        : activeOtherTool === 'compare'
-                          ? 'Сравнить'
-                          : 'Другое'
+                        : activeOtherTool === 'pressure'
+                          ? 'Давление'
+                          : activeOtherTool === 'water'
+                            ? 'Вода'
+                            : activeOtherTool === 'kicks'
+                              ? 'Толчки'
+                              : activeOtherTool === 'compare'
+                                ? 'Сравнить'
+                                : 'Другое'
                 : activeCategoryObj
                   ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
                   : activeTab === 'planned'
@@ -1843,6 +2170,7 @@ export default function App() {
             activeTool={activeOtherTool}
             onSelectTool={setActiveOtherTool}
             hiddenTools={settings.hiddenOtherTools || []}
+            toolsOrder={settings.otherToolsOrder}
             onOpenOtherSettings={() => {
               setSettingsMode('other');
               setOtherSettingsSection('sections');
@@ -1900,6 +2228,18 @@ export default function App() {
             notes={notes}
             onSaveNote={handleSaveNote}
             onDeleteNote={handleDeleteNote}
+            pressureEntries={pressureEntries}
+            pressureThresholdSys={settings.pressureThresholdSys ?? 140}
+            pressureThresholdDia={settings.pressureThresholdDia ?? 90}
+            onUpdatePressureThreshold={handleUpdatePressureThreshold}
+            onSavePressureEntry={handleSavePressureEntry}
+            onDeletePressureEntry={handleDeletePressureEntry}
+            waterEntries={waterEntries}
+            onSaveWaterEntry={handleSaveWaterEntry}
+            onDeleteWaterEntry={handleDeleteWaterEntry}
+            kickEntries={kickEntries}
+            onSaveKickEntry={handleSaveKickEntry}
+            onDeleteKickEntry={handleDeleteKickEntry}
             onPreviewPurchasePhoto={(photos, title, photoTitles) =>
               setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
             }
@@ -1992,29 +2332,18 @@ export default function App() {
                 </button>
               </div>
 
-              {/* Compact Summary Line */}
-              <div className="flex items-center gap-1 px-1 text-xs text-[#5D6182] min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setIsCategoryDrawerOpen(true)}
-                  className="lg:hidden inline-flex items-center gap-0.5 font-semibold text-[#838BCC] hover:underline whitespace-nowrap shrink-0"
-                >
-                  <span>
-                    {activeCategoryObj
-                      ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
-                      : 'Все категории'}
+              {/* Compact Summary Line (total sum only) */}
+              {totalRub > 0 && (
+                <div className="flex items-center gap-1 px-1 text-xs text-[#5D6182] min-w-0">
+                  <span className="tabular-nums truncate font-medium">
+                    Итого: {formatMoney(totalRub, '₽')}
+                    {totalSecondary !== null &&
+                      secondaryCurrency &&
+                      totalSecondary > 0 &&
+                      ` · ≈ ${formatMoney(totalSecondary, secondaryCurrency.symbol)}`}
                   </span>
-                  <span aria-hidden="true">·</span>
-                </button>
-                <span className="tabular-nums truncate">
-                  {visibleItems.length} шт
-                  {totalRub > 0 && ` · ${formatMoney(totalRub, '₽')}`}
-                  {totalSecondary !== null &&
-                    secondaryCurrency &&
-                    totalSecondary > 0 &&
-                    ` · ≈ ${formatMoney(totalSecondary, secondaryCurrency.symbol)}`}
-                </span>
-              </div>
+                </div>
+              )}
 
               {/* Purchase List */}
               {!isLoaded ? (
@@ -2373,11 +2702,11 @@ export default function App() {
         filter={filter}
         categories={settings.categories}
         currencies={settings.currencies}
-        availableSizes={availableSizes}
-        availableMaterials={availableMaterials}
-        availablePurposes={availablePurposes}
-        availableBrands={availableBrands}
-        availableStores={availableStores}
+        availableSizes={filterAvailableSizes}
+        availableMaterials={filterAvailableMaterials}
+        availablePurposes={filterAvailablePurposes}
+        availableBrands={filterAvailableBrands}
+        availableStores={filterAvailableStores}
         hideCategoryFilter={activeTab !== 'other' && selectedCategoryId !== 'all'}
         onChange={setFilter}
         onClose={() => setIsFilterOpen(false)}
@@ -2480,6 +2809,9 @@ export default function App() {
         todos={todos}
         hospitalItems={hospitalItems}
         notes={notes}
+        pressureEntries={pressureEntries}
+        waterEntries={waterEntries}
+        kickEntries={kickEntries}
         trash={trash}
         onSaveSettings={handleSaveSettings}
         onImportBackup={handleImportBackup}

@@ -96,6 +96,35 @@ export interface NoteItem {
   updatedAt: number;
 }
 
+export interface BloodPressureEntry {
+  id: string;
+  measuredAt: number;
+  systolic: number;
+  diastolic: number;
+  pulse?: number | null;
+  arm?: 'left' | 'right';
+  note?: string;
+  createdAt: number;
+}
+
+export interface WaterEntry {
+  id: string;
+  measuredAt: number;
+  amountMl: number;
+  note?: string;
+  createdAt: number;
+}
+
+export type KickIntensity = 'active' | 'moderate' | 'single';
+
+export interface KickEntry {
+  id: string;
+  measuredAt: number;
+  intensity?: KickIntensity;
+  note?: string;
+  createdAt: number;
+}
+
 export type HospitalCountry = string;
 
 export interface HospitalListConfig {
@@ -147,9 +176,35 @@ export type TrashEntry =
       kind: 'note';
       deletedAt: number;
       item: NoteItem;
+    }
+  | {
+      id: string;
+      kind: 'pressure';
+      deletedAt: number;
+      item: BloodPressureEntry;
+    }
+  | {
+      id: string;
+      kind: 'water';
+      deletedAt: number;
+      item: WaterEntry;
+    }
+  | {
+      id: string;
+      kind: 'kicks';
+      deletedAt: number;
+      item: KickEntry;
     };
 
-export type OtherToolId = 'todos' | 'deadlines' | 'hospital' | 'notes' | 'compare';
+export type OtherToolId =
+  | 'todos'
+  | 'deadlines'
+  | 'pressure'
+  | 'water'
+  | 'kicks'
+  | 'hospital'
+  | 'notes'
+  | 'compare';
 
 export type SortField =
   | 'createdAt'
@@ -215,7 +270,10 @@ export interface AppSettings {
   showArchivedActual?: boolean;
   hospitalStrikethroughPacked?: boolean;
   hiddenOtherTools?: OtherToolId[];
+  otherToolsOrder?: OtherToolId[];
   hospitalLists?: HospitalListConfig[];
   hospitalSections?: Record<string, string[]>;
   collapsedHospitalSections?: Record<string, boolean>;
+  pressureThresholdSys?: number;
+  pressureThresholdDia?: number;
 }

@@ -1109,10 +1109,22 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
                         </h3>
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
-                        <span className="text-[11px] font-semibold text-[#5D6182] tabular-nums mr-0.5">
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <span className="text-[11px] font-semibold text-[#5D6182] tabular-nums mr-1">
                           {sectionDone}/{list.length}
                         </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEditor(null, categoryName);
+                          }}
+                          aria-label={`Добавить пункт в раздел ${categoryName}`}
+                          title="Добавить в раздел"
+                          className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:text-[#838BCC] hover:bg-white/60"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {

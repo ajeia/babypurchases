@@ -6,26 +6,33 @@ import {
 } from '../data/hospitalChecklist';
 import {
   AppSettings,
+  BloodPressureEntry,
   Category,
   Currency,
   HospitalItem,
   HospitalListConfig,
+  KickEntry,
   NoteItem,
+  OtherToolId,
   PurchaseItem,
   SizeChartEntry,
   TodoItem,
   TodoListConfig,
   TrashEntry,
+  WaterEntry,
 } from '../types';
 
 const DB_NAME = 'baby_purchases_db';
-const DB_VERSION = 5;
+const DB_VERSION = 7;
 const STORE_ITEMS = 'items';
 const STORE_SETTINGS = 'settings';
 const STORE_TODOS = 'todos';
 const STORE_HOSPITAL = 'hospital_items';
 const STORE_TRASH = 'trash';
 const STORE_NOTES = 'notes';
+const STORE_PRESSURE = 'pressure_entries';
+const STORE_WATER = 'water_entries';
+const STORE_KICKS = 'kick_entries';
 const SETTINGS_KEY = 'app_settings';
 const HOSPITAL_SEEDED_KEY = 'hospital_seeded_v1';
 const HOSPITAL_THAILAND_SEEDED_KEY = 'hospital_thailand_seeded_v1';
@@ -85,6 +92,59 @@ export const DEFAULT_TODO_LISTS: TodoListConfig[] = [
   { id: 'long', name: 'Долгосрочные' },
 ];
 
+export const DEFAULT_OTHER_TOOLS_ORDER: OtherToolId[] = [
+  'todos',
+  'deadlines',
+  'pressure',
+  'water',
+  'kicks',
+  'hospital',
+  'notes',
+  'compare',
+];
+
+export function normalizeOtherToolsOrder(order?: OtherToolId[]): OtherToolId[] {
+  const validSet = new Set<OtherToolId>(DEFAULT_OTHER_TOOLS_ORDER);
+  const result: OtherToolId[] = [];
+  if (Array.isArray(order)) {
+    for (const id of order) {
+      if (validSet.has(id) && !result.includes(id)) {
+        result.push(id);
+      }
+    }
+  }
+  for (const id of DEFAULT_OTHER_TOOLS_ORDER) {
+    if (!result.includes(id)) {
+      result.push(id);
+    }
+  }
+  return result;
+}
+
+export const DEFAULT_PRESSURE_THRESHOLD_SYS = 140;
+export const DEFAULT_PRESSURE_THRESHOLD_DIA = 90;
+
+export function normalizePressureThreshold(
+  sys?: number,
+  dia?: number
+): { sys: number; dia: number } {
+  const validSys =
+    typeof sys === 'number' && Number.isFinite(sys) && sys >= 90 && sys <= 220
+      ? Math.round(sys)
+      : DEFAULT_PRESSURE_THRESHOLD_SYS;
+  const validDia =
+    typeof dia === 'number' && Number.isFinite(dia) && dia >= 50 && dia <= 150
+      ? Math.round(dia)
+      : DEFAULT_PRESSURE_THRESHOLD_DIA;
+  if (validSys <= validDia) {
+    return {
+      sys: DEFAULT_PRESSURE_THRESHOLD_SYS,
+      dia: DEFAULT_PRESSURE_THRESHOLD_DIA,
+    };
+  }
+  return { sys: validSys, dia: validDia };
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   categories: DEFAULT_CATEGORIES,
   currencies: DEFAULT_CURRENCIES,
@@ -102,12 +162,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showArchivedActual: false,
   hospitalStrikethroughPacked: true,
   hiddenOtherTools: [],
+  otherToolsOrder: [...DEFAULT_OTHER_TOOLS_ORDER],
   hospitalLists: DEFAULT_HOSPITAL_LISTS,
   hospitalSections: {
     russia: [...HOSPITAL_CATEGORY_ORDER],
     thailand: [...THAILAND_HOSPITAL_CATEGORY_ORDER],
   },
   collapsedHospitalSections: {},
+  pressureThresholdSys: DEFAULT_PRESSURE_THRESHOLD_SYS,
+  pressureThresholdDia: DEFAULT_PRESSURE_THRESHOLD_DIA,
 };
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -134,6 +197,15 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_NOTES)) {
         db.createObjectStore(STORE_NOTES, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(STORE_PRESSURE)) {
+        db.createObjectStore(STORE_PRESSURE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_WATER)) {
+        db.createObjectStore(STORE_WATER, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_KICKS)) {
+        db.createObjectStore(STORE_KICKS, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -146,6 +218,9 @@ export async function loadAllData(): Promise<{
   todos: TodoItem[];
   hospitalItems: HospitalItem[];
   notes: NoteItem[];
+  pressureEntries: BloodPressureEntry[];
+  waterEntries: WaterEntry[];
+  kickEntries: KickEntry[];
   trash: TrashEntry[];
   settings: AppSettings;
 }> {
@@ -183,6 +258,30 @@ export async function loadAllData(): Promise<{
       if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
       return b.updatedAt - a.updatedAt;
     });
+
+    const pressureEntries = await new Promise<BloodPressureEntry[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_PRESSURE, 'readonly');
+      const req = tx.objectStore(STORE_PRESSURE).getAll();
+      req.onsuccess = () => resolve((req.result as BloodPressureEntry[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    pressureEntries.sort((a, b) => b.measuredAt - a.measuredAt);
+
+    const waterEntries = await new Promise<WaterEntry[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_WATER, 'readonly');
+      const req = tx.objectStore(STORE_WATER).getAll();
+      req.onsuccess = () => resolve((req.result as WaterEntry[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    waterEntries.sort((a, b) => b.measuredAt - a.measuredAt);
+
+    const kickEntries = await new Promise<KickEntry[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_KICKS, 'readonly');
+      const req = tx.objectStore(STORE_KICKS).getAll();
+      req.onsuccess = () => resolve((req.result as KickEntry[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    kickEntries.sort((a, b) => b.measuredAt - a.measuredAt);
 
     const trash = await new Promise<TrashEntry[]>((resolve, reject) => {
       const tx = db.transaction(STORE_TRASH, 'readonly');
@@ -345,6 +444,7 @@ export async function loadAllData(): Promise<{
           hiddenOtherTools: Array.isArray(settings.hiddenOtherTools)
             ? settings.hiddenOtherTools
             : [],
+          otherToolsOrder: normalizeOtherToolsOrder(settings.otherToolsOrder),
           hospitalLists: existingHospitalLists,
           hospitalSections: mergedSections,
           collapsedHospitalSections:
@@ -352,6 +452,16 @@ export async function loadAllData(): Promise<{
             typeof settings.collapsedHospitalSections === 'object'
               ? settings.collapsedHospitalSections
               : {},
+          ...(() => {
+            const norm = normalizePressureThreshold(
+              settings.pressureThresholdSys,
+              settings.pressureThresholdDia
+            );
+            return {
+              pressureThresholdSys: norm.sys,
+              pressureThresholdDia: norm.dia,
+            };
+          })(),
         }
       : DEFAULT_SETTINGS;
 
@@ -368,7 +478,17 @@ export async function loadAllData(): Promise<{
       });
     }
 
-    return { items, todos, hospitalItems, notes, trash, settings: mergedSettings };
+    return {
+      items,
+      todos,
+      hospitalItems,
+      notes,
+      pressureEntries,
+      waterEntries,
+      kickEntries,
+      trash,
+      settings: mergedSettings,
+    };
   } catch {
     return {
       items: [],
@@ -378,6 +498,9 @@ export async function loadAllData(): Promise<{
         ...createInitialThailandHospitalItems(),
       ],
       notes: [],
+      pressureEntries: [],
+      waterEntries: [],
+      kickEntries: [],
       trash: [],
       settings: DEFAULT_SETTINGS,
     };
@@ -578,6 +701,66 @@ export async function deleteNoteItem(id: string): Promise<void> {
   });
 }
 
+export async function savePressureEntry(entry: BloodPressureEntry): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_PRESSURE, 'readwrite');
+    tx.objectStore(STORE_PRESSURE).put(entry);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function deletePressureEntry(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_PRESSURE, 'readwrite');
+    tx.objectStore(STORE_PRESSURE).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function saveWaterEntry(entry: WaterEntry): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_WATER, 'readwrite');
+    tx.objectStore(STORE_WATER).put(entry);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function deleteWaterEntry(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_WATER, 'readwrite');
+    tx.objectStore(STORE_WATER).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function saveKickEntry(entry: KickEntry): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_KICKS, 'readwrite');
+    tx.objectStore(STORE_KICKS).put(entry);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function deleteKickEntry(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_KICKS, 'readwrite');
+    tx.objectStore(STORE_KICKS).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -594,12 +777,25 @@ export async function replaceAllData(
   todos?: TodoItem[],
   hospitalItems?: HospitalItem[],
   trash?: TrashEntry[],
-  notes?: NoteItem[]
+  notes?: NoteItem[],
+  pressureEntries?: BloodPressureEntry[],
+  waterEntries?: WaterEntry[],
+  kickEntries?: KickEntry[]
 ): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(
-      [STORE_ITEMS, STORE_SETTINGS, STORE_TODOS, STORE_HOSPITAL, STORE_TRASH, STORE_NOTES],
+      [
+        STORE_ITEMS,
+        STORE_SETTINGS,
+        STORE_TODOS,
+        STORE_HOSPITAL,
+        STORE_TRASH,
+        STORE_NOTES,
+        STORE_PRESSURE,
+        STORE_WATER,
+        STORE_KICKS,
+      ],
       'readwrite'
     );
     if (Array.isArray(items)) {
@@ -630,6 +826,27 @@ export async function replaceAllData(
       notesStore.clear();
       for (const note of notes) {
         notesStore.put(note);
+      }
+    }
+    if (Array.isArray(pressureEntries)) {
+      const bpStore = tx.objectStore(STORE_PRESSURE);
+      bpStore.clear();
+      for (const entry of pressureEntries) {
+        bpStore.put(entry);
+      }
+    }
+    if (Array.isArray(waterEntries)) {
+      const wStore = tx.objectStore(STORE_WATER);
+      wStore.clear();
+      for (const entry of waterEntries) {
+        wStore.put(entry);
+      }
+    }
+    if (Array.isArray(kickEntries)) {
+      const kStore = tx.objectStore(STORE_KICKS);
+      kStore.clear();
+      for (const entry of kickEntries) {
+        kStore.put(entry);
       }
     }
     if (Array.isArray(trash)) {

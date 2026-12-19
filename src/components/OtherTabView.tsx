@@ -2,37 +2,58 @@ import React from 'react';
 import {
   Baby,
   CalendarClock,
+  Droplets,
+  Footprints,
+  HeartPulse,
   ListTodo,
   Scale,
   Settings,
   StickyNote,
 } from 'lucide-react';
 import {
+  BloodPressureEntry,
   Category,
   Currency,
   HospitalCountry,
   HospitalItem,
   HospitalListConfig,
+  KickEntry,
   NoteItem,
   OtherToolId,
   PurchaseItem,
   TodoItem,
   TodoListConfig,
   TodoListId,
+  WaterEntry,
 } from '../types';
+import { normalizeOtherToolsOrder } from '../db/storage';
+import { toLocalDateInput } from '../utils/pressureAnalytics';
 import { getLocalTodayIso } from '../utils/todoRecurrence';
+import { BloodPressureView } from './BloodPressureView';
 import { CompareView } from './CompareView';
 import { DeadlinesView } from './DeadlinesView';
 import { getHospitalStatus, HospitalChecklistView } from './HospitalChecklistView';
+import { KicksTrackerView } from './KicksTrackerView';
 import { NotesView } from './NotesView';
 import { TodoChecklistView } from './TodoChecklistView';
+import { formatWaterMl, WaterTrackerView } from './WaterTrackerView';
 
-export type OtherTool = 'hub' | 'todos' | 'deadlines' | 'hospital' | 'notes' | 'compare';
+export type OtherTool =
+  | 'hub'
+  | 'todos'
+  | 'deadlines'
+  | 'hospital'
+  | 'notes'
+  | 'pressure'
+  | 'water'
+  | 'kicks'
+  | 'compare';
 
 interface OtherTabViewProps {
   activeTool: OtherTool;
   onSelectTool: (tool: OtherTool) => void;
   hiddenTools: OtherToolId[];
+  toolsOrder?: OtherToolId[];
   onOpenOtherSettings: () => void;
   items: PurchaseItem[];
   categories: Category[];
@@ -92,6 +113,33 @@ interface OtherTabViewProps {
     }
   ) => Promise<void>;
   onDeleteNote: (id: string) => Promise<void>;
+  pressureEntries: BloodPressureEntry[];
+  pressureThresholdSys: number;
+  pressureThresholdDia: number;
+  onUpdatePressureThreshold: (sys: number, dia: number) => Promise<void>;
+  onSavePressureEntry: (
+    entry: Omit<BloodPressureEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeletePressureEntry: (id: string) => Promise<void>;
+  waterEntries: WaterEntry[];
+  onSaveWaterEntry: (
+    entry: Omit<WaterEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeleteWaterEntry: (id: string) => Promise<void>;
+  kickEntries: KickEntry[];
+  onSaveKickEntry: (
+    entry: Omit<KickEntry, 'id' | 'createdAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeleteKickEntry: (id: string) => Promise<void>;
   onPreviewPurchasePhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
 }
 
@@ -99,6 +147,7 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   activeTool,
   onSelectTool,
   hiddenTools,
+  toolsOrder,
   onOpenOtherSettings,
   items,
   categories,
@@ -145,6 +194,18 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   notes,
   onSaveNote,
   onDeleteNote,
+  pressureEntries,
+  pressureThresholdSys,
+  pressureThresholdDia,
+  onUpdatePressureThreshold,
+  onSavePressureEntry,
+  onDeletePressureEntry,
+  waterEntries,
+  onSaveWaterEntry,
+  onDeleteWaterEntry,
+  kickEntries,
+  onSaveKickEntry,
+  onDeleteKickEntry,
   onPreviewPurchasePhoto,
 }) => {
   const activeTodoCount = todos.filter((t) => !t.done && !t.archived).length;
@@ -152,6 +213,15 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
     (t) => !t.done && !t.archived && Boolean(t.deadline?.trim())
   );
   const todayIso = getLocalTodayIso();
+  const todayKey = toLocalDateInput(Date.now());
+  const todayWaterMl = waterEntries.reduce(
+    (sum, e) => (toLocalDateInput(e.measuredAt) === todayKey ? sum + e.amountMl : sum),
+    0
+  );
+  const todayKicksCount = kickEntries.reduce(
+    (sum, e) => (toLocalDateInput(e.measuredAt) === todayKey ? sum + 1 : sum),
+    0
+  );
   const overdueDeadlinesCount = activeDeadlines.filter(
     (t) => t.deadline!.trim() < todayIso
   ).length;
@@ -160,15 +230,11 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   ).length;
 
   if (activeTool === 'hub') {
-    const showTodos = !hiddenTools.includes('todos');
-    const showDeadlines = !hiddenTools.includes('deadlines');
-    const showHospital = !hiddenTools.includes('hospital');
-    const showNotes = !hiddenTools.includes('notes');
-    const showCompare = !hiddenTools.includes('compare');
-    const anyVisible =
-      showTodos || showDeadlines || showHospital || showNotes || showCompare;
+    const orderedToolIds = normalizeOtherToolsOrder(toolsOrder).filter(
+      (id) => !hiddenTools.includes(id)
+    );
 
-    if (!anyVisible) {
+    if (orderedToolIds.length === 0) {
       return (
         <div className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] px-6 py-12 text-center space-y-3 mt-1">
           <p className="text-sm font-semibold text-[#232642]">
@@ -189,113 +255,190 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
       );
     }
 
+    const renderTile = (toolId: OtherToolId): React.ReactNode => {
+      switch (toolId) {
+        case 'todos':
+          return (
+            <button
+              key="todos"
+              type="button"
+              onClick={() => onSelectTool('todos')}
+              className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#C7F3F6]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#C7F3F6]/75 flex items-center justify-center text-[#838BCC]">
+                <ListTodo className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Список дел</div>
+                {activeTodoCount > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {activeTodoCount} активн.
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'deadlines':
+          return (
+            <button
+              key="deadlines"
+              type="button"
+              onClick={() => onSelectTool('deadlines')}
+              className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#FADCFE]/30 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/65 flex items-center justify-center text-[#838BCC]">
+                <CalendarClock className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Дедлайны</div>
+                {activeDeadlines.length > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {activeDeadlines.length} задач
+                    {overdueDeadlinesCount > 0 && (
+                      <span className="text-rose-600 font-semibold">
+                        {' '}
+                        · {overdueDeadlinesCount} проср.
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'hospital':
+          return (
+            <button
+              key="hospital"
+              type="button"
+              onClick={() => onSelectTool('hospital')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#A4C6E9]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#A4C6E9]/40 flex items-center justify-center text-[#838BCC]">
+                <Baby className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">В роддом</div>
+                {hospitalItems.length > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {packedHospitalCount}/{hospitalItems.length}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'notes':
+          return (
+            <button
+              key="notes"
+              type="button"
+              onClick={() => onSelectTool('notes')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#B8AEE3]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#B8AEE3]/35 flex items-center justify-center text-[#838BCC]">
+                <StickyNote className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Заметки</div>
+                {notes.length > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {notes.length}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'pressure': {
+          const latest = pressureEntries[0];
+          return (
+            <button
+              key="pressure"
+              type="button"
+              onClick={() => onSelectTool('pressure')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#FADCFE]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/65 flex items-center justify-center text-[#838BCC]">
+                <HeartPulse className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Давление</div>
+                {latest && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {latest.systolic}/{latest.diastolic}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        }
+        case 'water':
+          return (
+            <button
+              key="water"
+              type="button"
+              onClick={() => onSelectTool('water')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#C7F3F6]/40 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#C7F3F6]/85 flex items-center justify-center text-[#4E88B8]">
+                <Droplets className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Вода</div>
+                {todayWaterMl > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {formatWaterMl(todayWaterMl)}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'kicks':
+          return (
+            <button
+              key="kicks"
+              type="button"
+              onClick={() => onSelectTool('kicks')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#FADCFE]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/75 flex items-center justify-center text-[#838BCC]">
+                <Footprints className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Толчки</div>
+                {todayKicksCount > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {todayKicksCount} сегодня
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+        case 'compare':
+          return (
+            <button
+              key="compare"
+              type="button"
+              onClick={() => onSelectTool('compare')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#838BCC]/12 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#838BCC]/18 flex items-center justify-center text-[#838BCC]">
+                <Scale className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Сравнить</div>
+                {items.length > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {items.length} товаров
+                  </div>
+                )}
+              </div>
+            </button>
+          );
+      }
+    };
+
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
-        {showTodos && (
-          <button
-            type="button"
-            onClick={() => onSelectTool('todos')}
-            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#C7F3F6]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#C7F3F6]/75 flex items-center justify-center text-[#838BCC]">
-              <ListTodo className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-[#232642]">Список дел</div>
-              {activeTodoCount > 0 && (
-                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
-                  {activeTodoCount} активн.
-                </div>
-              )}
-            </div>
-          </button>
-        )}
-
-        {showDeadlines && (
-          <button
-            type="button"
-            onClick={() => onSelectTool('deadlines')}
-            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#FADCFE]/30 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/65 flex items-center justify-center text-[#838BCC]">
-              <CalendarClock className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-[#232642]">Дедлайны</div>
-              {activeDeadlines.length > 0 && (
-                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
-                  {activeDeadlines.length} задач
-                  {overdueDeadlinesCount > 0 && (
-                    <span className="text-rose-600 font-semibold">
-                      {' '}
-                      · {overdueDeadlinesCount} проср.
-                    </span>
-                  )}
-                </div>
-              )}
-            </div>
-          </button>
-        )}
-
-        {showHospital && (
-          <button
-            type="button"
-            onClick={() => onSelectTool('hospital')}
-            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#A4C6E9]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#A4C6E9]/40 flex items-center justify-center text-[#838BCC]">
-              <Baby className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-[#232642]">В роддом</div>
-              {hospitalItems.length > 0 && (
-                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
-                  {packedHospitalCount}/{hospitalItems.length}
-                </div>
-              )}
-            </div>
-          </button>
-        )}
-
-        {showNotes && (
-          <button
-            type="button"
-            onClick={() => onSelectTool('notes')}
-            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#B8AEE3]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#B8AEE3]/35 flex items-center justify-center text-[#838BCC]">
-              <StickyNote className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-[#232642]">Заметки</div>
-              {notes.length > 0 && (
-                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
-                  {notes.length}
-                </div>
-              )}
-            </div>
-          </button>
-        )}
-
-        {showCompare && (
-          <button
-            type="button"
-            onClick={() => onSelectTool('compare')}
-            className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#838BCC]/12 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
-          >
-            <div className="w-12 h-12 rounded-2xl bg-[#838BCC]/18 flex items-center justify-center text-[#838BCC]">
-              <Scale className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-[#232642]">Сравнить</div>
-              {items.length > 0 && (
-                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
-                  {items.length} товаров
-                </div>
-              )}
-            </div>
-          </button>
-        )}
+        {orderedToolIds.map((toolId) => renderTile(toolId))}
       </div>
     );
   }
@@ -354,6 +497,42 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
         onBack={() => onSelectTool('hub')}
         onSaveNote={onSaveNote}
         onDeleteNote={onDeleteNote}
+      />
+    );
+  }
+
+  if (activeTool === 'pressure') {
+    return (
+      <BloodPressureView
+        entries={pressureEntries}
+        thresholdSys={pressureThresholdSys}
+        thresholdDia={pressureThresholdDia}
+        onUpdateThreshold={onUpdatePressureThreshold}
+        onBack={() => onSelectTool('hub')}
+        onSaveEntry={onSavePressureEntry}
+        onDeleteEntry={onDeletePressureEntry}
+      />
+    );
+  }
+
+  if (activeTool === 'water') {
+    return (
+      <WaterTrackerView
+        entries={waterEntries}
+        onBack={() => onSelectTool('hub')}
+        onSaveEntry={onSaveWaterEntry}
+        onDeleteEntry={onDeleteWaterEntry}
+      />
+    );
+  }
+
+  if (activeTool === 'kicks') {
+    return (
+      <KicksTrackerView
+        entries={kickEntries}
+        onBack={() => onSelectTool('hub')}
+        onSaveEntry={onSaveKickEntry}
+        onDeleteEntry={onDeleteKickEntry}
       />
     );
   }

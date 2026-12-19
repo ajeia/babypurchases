@@ -12,8 +12,8 @@ android {
         applicationId = "com.malish.purchases"
         minSdk = 24
         targetSdk = 35
-        versionCode = 17
-        versionName = "1.16"
+        versionCode = 19
+        versionName = "1.18"
     }
 
     buildTypes {

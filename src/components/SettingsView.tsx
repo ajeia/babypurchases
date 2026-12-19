@@ -8,9 +8,12 @@ import {
   Check,
   Coins,
   Download,
+  Droplets,
   FileSpreadsheet,
   FileText,
   FolderPlus,
+  Footprints,
+  HeartPulse,
   History,
   ListTodo,
   Plus,
@@ -28,19 +31,23 @@ import {
   createId,
   DEFAULT_HOSPITAL_LISTS,
   DEFAULT_TODO_LISTS,
+  normalizeOtherToolsOrder,
   sortSizeChart,
 } from '../db/storage';
 import {
   AppSettings,
+  BloodPressureEntry,
   Category,
   Currency,
   HospitalItem,
+  KickEntry,
   NoteItem,
   OtherToolId,
   PurchaseItem,
   SizeChartEntry,
   TodoItem,
   TrashEntry,
+  WaterEntry,
 } from '../types';
 import { formatMoney } from '../utils/currency';
 import {
@@ -51,8 +58,11 @@ import {
 } from '../utils/exportLists';
 import { getItemPhotos } from '../utils/image';
 import { useBackLayer } from '../utils/backNavigation';
+import { formatBpDateTime } from '../utils/pressureAnalytics';
 import { getRecurrenceShortLabel } from '../utils/todoRecurrence';
+import { getKickIntensityLabel } from './KicksTrackerView';
 import { PWAInstallButton } from './PWAInstallButton';
+import { formatWaterMl } from './WaterTrackerView';
 
 const EMOJI_SUGGESTIONS = [
   '👕',
@@ -94,6 +104,9 @@ export interface ParsedBackupPayload {
   todos?: TodoItem[];
   hospitalItems?: HospitalItem[];
   notes?: NoteItem[];
+  pressure?: BloodPressureEntry[];
+  water?: WaterEntry[];
+  kicks?: KickEntry[];
   trash?: TrashEntry[];
 }
 
@@ -108,6 +121,9 @@ interface SettingsViewProps {
   todos: TodoItem[];
   hospitalItems: HospitalItem[];
   notes: NoteItem[];
+  pressureEntries: BloodPressureEntry[];
+  waterEntries: WaterEntry[];
+  kickEntries: KickEntry[];
   trash: TrashEntry[];
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onImportBackup: (mode: 'replace' | 'merge', payload: ParsedBackupPayload) => Promise<void>;
@@ -141,6 +157,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   todos,
   hospitalItems,
   notes,
+  pressureEntries,
+  waterEntries,
+  kickEntries,
   trash,
   onSaveSettings,
   onImportBackup,
@@ -174,6 +193,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     todos: true,
     hospital: true,
     notes: true,
+    pressure: true,
+    water: true,
+    kicks: true,
     trash: true,
   });
 
@@ -241,6 +263,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const archivedCount = useMemo(
     () => items.filter((i) => i.status === 'actual' && Boolean(i.archived)).length,
     [items]
+  );
+
+  const orderedOtherToolIds = useMemo(
+    () => normalizeOtherToolsOrder(settings.otherToolsOrder),
+    [settings.otherToolsOrder]
   );
 
   if (!isOpen) return null;
@@ -374,6 +401,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       todos: true,
       hospital: true,
       notes: true,
+      pressure: true,
+      water: true,
+      kicks: true,
       trash: true,
     });
     setIsBackupExportOpen(true);
@@ -385,6 +415,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
     const scopedSettings: Partial<AppSettings> = {
       hiddenOtherTools: settings.hiddenOtherTools,
+      otherToolsOrder: settings.otherToolsOrder,
     };
     if (backupSelection.purchases) {
       scopedSettings.categories = settings.categories;
@@ -416,6 +447,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (backupSelection.todos) payload.todos = todos;
     if (backupSelection.hospital) payload.hospitalItems = hospitalItems;
     if (backupSelection.notes) payload.notes = notes;
+    if (backupSelection.pressure) payload.pressure = pressureEntries;
+    if (backupSelection.water) payload.water = waterEntries;
+    if (backupSelection.kicks) payload.kicks = kickEntries;
     if (backupSelection.trash) payload.trash = trash;
 
     const jsonString = JSON.stringify(payload, null, 2);
@@ -458,6 +492,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         Array.isArray(parsed.todos) ||
         Array.isArray(parsed.hospitalItems) ||
         Array.isArray(parsed.notes) ||
+        Array.isArray(parsed.pressure) ||
+        Array.isArray(parsed.water) ||
+        Array.isArray(parsed.kicks) ||
         Array.isArray(parsed.trash);
       if (!parsed || typeof parsed !== 'object' || (!hasAnyArray && !parsed.settings)) {
         setBackupMessage('Неверный формат файла');
@@ -472,6 +509,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         todos: Array.isArray(parsed.todos) ? parsed.todos : undefined,
         hospitalItems: Array.isArray(parsed.hospitalItems) ? parsed.hospitalItems : undefined,
         notes: Array.isArray(parsed.notes) ? parsed.notes : undefined,
+        pressure: Array.isArray(parsed.pressure) ? parsed.pressure : undefined,
+        water: Array.isArray(parsed.water) ? parsed.water : undefined,
+        kicks: Array.isArray(parsed.kicks) ? parsed.kicks : undefined,
         trash: Array.isArray(parsed.trash) ? parsed.trash : undefined,
       });
     } catch {
@@ -493,6 +533,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ? `в роддом: ${payload.hospitalItems.length}`
         : null,
       Array.isArray(payload.notes) ? `заметок: ${payload.notes.length}` : null,
+      Array.isArray(payload.pressure) ? `давление: ${payload.pressure.length}` : null,
+      Array.isArray(payload.water) ? `вода: ${payload.water.length}` : null,
+      Array.isArray(payload.kicks) ? `толчки: ${payload.kicks.length}` : null,
     ].filter(Boolean);
     const details = summaryParts.length > 0 ? ` (${summaryParts.join(', ')})` : '';
     setBackupMessage(
@@ -527,7 +570,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setExportStatus(null);
     try {
       const dateStr = new Date().toISOString().slice(0, 10);
-      const dataset = { items, todos, hospitalItems, notes, settings };
+      const dataset = { items, todos, hospitalItems, notes, pressureEntries, settings };
       if (format === 'xlsx') {
         const bytes = buildExcelBytes(selectedExportScopes, dataset, {
           includeArchived: includeArchivedExport,
@@ -566,6 +609,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ? current.filter((id) => id !== toolId)
       : [...current, toolId];
     await onSaveSettings({ ...settings, hiddenOtherTools: next });
+  };
+
+  const handleMoveOtherTool = async (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= orderedOtherToolIds.length) return;
+    const copy = [...orderedOtherToolIds];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    await onSaveSettings({ ...settings, otherToolsOrder: copy });
   };
 
   const nonBaseCurrencies = settings.currencies.filter((c) => c.code !== 'RUB');
@@ -1153,79 +1205,117 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div className="space-y-4">
               <div className="space-y-2">
                 <div className="px-1 text-xs font-semibold text-[#5D6182]">
-                  Отображать в разделе «Другое»
+                  Плитки в разделе «Другое» (порядок и видимость)
                 </div>
 
                 <div className="rounded-2xl border border-[#B8AEE3]/45 divide-y divide-[#B8AEE3]/30 overflow-hidden bg-white">
-                  {(
-                    [
-                      {
-                        id: 'todos' as const,
+                  {(() => {
+                    const metaById: Record<
+                      OtherToolId,
+                      { title: string; desc: string; icon: React.ReactNode }
+                    > = {
+                      todos: {
                         title: 'Список дел',
                         desc: 'Личные задачи и напоминания',
                         icon: <ListTodo className="w-4 h-4 text-[#838BCC]" />,
                       },
-                      {
-                        id: 'deadlines' as const,
+                      deadlines: {
                         title: 'Дедлайны',
                         desc: 'Сводный список задач со сроком',
                         icon: <CalendarClock className="w-4 h-4 text-[#838BCC]" />,
                       },
-                      {
-                        id: 'hospital' as const,
+                      hospital: {
                         title: 'В роддом',
                         desc: 'Чек-листы сумок и документов',
                         icon: <Baby className="w-4 h-4 text-[#838BCC]" />,
                       },
-                      {
-                        id: 'notes' as const,
+                      notes: {
                         title: 'Заметки',
                         desc: 'Важные записи, группы крови и памятки',
                         icon: <StickyNote className="w-4 h-4 text-[#838BCC]" />,
                       },
-                      {
-                        id: 'compare' as const,
+                      pressure: {
+                        title: 'Давление',
+                        desc: 'Дневник измерений и отчёты PDF',
+                        icon: <HeartPulse className="w-4 h-4 text-[#838BCC]" />,
+                      },
+                      water: {
+                        title: 'Вода',
+                        desc: 'Быстрый трекер выпитой воды за день',
+                        icon: <Droplets className="w-4 h-4 text-[#4E88B8]" />,
+                      },
+                      kicks: {
+                        title: 'Толчки',
+                        desc: 'Отметка эпизодов шевелений и итог дня',
+                        icon: <Footprints className="w-4 h-4 text-[#838BCC]" />,
+                      },
+                      compare: {
                         title: 'Сравнить',
                         desc: 'Сравнение товаров и цены за единицу',
                         icon: <Scale className="w-4 h-4 text-[#838BCC]" />,
                       },
-                    ] as const
-                  ).map((tool) => {
-                    const isVisible = !(settings.hiddenOtherTools || []).includes(tool.id);
-                    return (
-                      <div
-                        key={tool.id}
-                        className="p-3.5 bg-[#FEFDF9] flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
-                            {tool.icon}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#232642]">
-                              {tool.title}
+                    };
+
+                    return orderedOtherToolIds.map((toolId, idx) => {
+                      const tool = metaById[toolId];
+                      const isVisible = !(settings.hiddenOtherTools || []).includes(toolId);
+                      return (
+                        <div
+                          key={toolId}
+                          className="p-3 bg-[#FEFDF9] flex items-center justify-between gap-2"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                            <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
+                              {tool.icon}
                             </div>
-                            <div className="text-xs text-[#5D6182] truncate">{tool.desc}</div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[#232642] truncate">
+                                {tool.title}
+                              </div>
+                              <div className="text-xs text-[#5D6182] truncate">{tool.desc}</div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => void handleMoveOtherTool(idx, -1)}
+                              className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                              aria-label={`Поднять «${tool.title}»`}
+                            >
+                              <ArrowUp className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === orderedOtherToolIds.length - 1}
+                              onClick={() => void handleMoveOtherTool(idx, 1)}
+                              className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                              aria-label={`Опустить «${tool.title}»`}
+                            >
+                              <ArrowDown className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={isVisible}
+                              aria-label={`Отображать «${tool.title}»`}
+                              onClick={() => void toggleHiddenTool(toolId)}
+                              className={`relative ml-1 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
+                                isVisible ? 'bg-[#838BCC]' : 'bg-[#B8AEE3]/50'
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-5 w-5 transform rounded-full bg-[#FEFDF9] shadow-sm transition-transform ${
+                                  isVisible ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={isVisible}
-                          onClick={() => void toggleHiddenTool(tool.id)}
-                          className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                            isVisible ? 'bg-[#838BCC]' : 'bg-[#B8AEE3]/50'
-                          }`}
-                        >
-                          <span
-                            className={`inline-block h-5 w-5 transform rounded-full bg-[#FEFDF9] shadow-sm transition-transform ${
-                              isVisible ? 'translate-x-6' : 'translate-x-1'
-                            }`}
-                          />
-                        </button>
-                      </div>
-                    );
-                  })}
+                      );
+                    });
+                  })()}
                 </div>
               </div>
 
@@ -1300,7 +1390,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <Trash2 className="w-7 h-7 mx-auto text-[#838BCC]/60" />
                   <p className="text-sm font-semibold text-[#232642]">Корзина пуста</p>
                   <p className="text-xs text-[#5D6182]">
-                    Удалённые покупки, дела, заметки и пункты в роддом появятся здесь
+                    Удалённые покупки, дела, заметки, давление и пункты в роддом появятся здесь
                   </p>
                 </div>
               ) : (
@@ -1396,6 +1486,40 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         emoji = '📝';
                         subtitle = [
                           n.content.trim().replace(/\s+/g, ' ').slice(0, 60) || null,
+                          formatDeletedAt(entry.deletedAt),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                      } else if (entry.kind === 'pressure') {
+                        const bp = entry.item;
+                        title = `${bp.systolic}/${bp.diastolic}${bp.pulse ? ` · пульс ${bp.pulse}` : ''}`;
+                        emoji = '💓';
+                        subtitle = [
+                          formatBpDateTime(bp.measuredAt, 'ru', true),
+                          bp.note?.trim() || null,
+                          formatDeletedAt(entry.deletedAt),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                      } else if (entry.kind === 'water') {
+                        const w = entry.item;
+                        title = formatWaterMl(w.amountMl);
+                        emoji = '💧';
+                        subtitle = [
+                          formatBpDateTime(w.measuredAt, 'ru', true),
+                          w.note?.trim() || null,
+                          formatDeletedAt(entry.deletedAt),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+                      } else if (entry.kind === 'kicks') {
+                        const k = entry.item;
+                        const label = getKickIntensityLabel(k.intensity);
+                        title = label || 'Эпизод шевелений';
+                        emoji = '👣';
+                        subtitle = [
+                          formatBpDateTime(k.measuredAt, 'ru', true),
+                          k.note?.trim() || null,
                           formatDeletedAt(entry.deletedAt),
                         ]
                           .filter(Boolean)
@@ -1525,6 +1649,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       todos: !allSelected,
                       hospital: !allSelected,
                       notes: !allSelected,
+                      pressure: !allSelected,
+                      water: !allSelected,
+                      kicks: !allSelected,
                       trash: !allSelected,
                     });
                   }}
@@ -1558,6 +1685,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       key: 'notes' as const,
                       label: 'Заметки',
                       count: notes.length,
+                    },
+                    {
+                      key: 'pressure' as const,
+                      label: 'Давление',
+                      count: pressureEntries.length,
+                    },
+                    {
+                      key: 'water' as const,
+                      label: 'Вода',
+                      count: waterEntries.length,
+                    },
+                    {
+                      key: 'kicks' as const,
+                      label: 'Толчки',
+                      count: kickEntries.length,
                     },
                     {
                       key: 'trash' as const,
@@ -1653,6 +1795,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Array.isArray(pendingImport.notes)
                     ? `заметок — ${pendingImport.notes.length}`
                     : null,
+                  Array.isArray(pendingImport.pressure)
+                    ? `давление — ${pendingImport.pressure.length}`
+                    : null,
+                  Array.isArray(pendingImport.water)
+                    ? `вода — ${pendingImport.water.length}`
+                    : null,
+                  Array.isArray(pendingImport.kicks)
+                    ? `толчки — ${pendingImport.kicks.length}`
+                    : null,
                   Array.isArray(pendingImport.trash)
                     ? `корзина — ${pendingImport.trash.length}`
                     : null,
@@ -1663,7 +1814,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               {(!Array.isArray(pendingImport.items) ||
                 !Array.isArray(pendingImport.todos) ||
                 !Array.isArray(pendingImport.hospitalItems) ||
-                !Array.isArray(pendingImport.notes)) && (
+                !Array.isArray(pendingImport.notes) ||
+                !Array.isArray(pendingImport.pressure) ||
+                !Array.isArray(pendingImport.water) ||
+                !Array.isArray(pendingImport.kicks)) && (
                 <p className="text-[11px] text-[#5D6182] leading-snug">
                   Невыбранные разделы останутся без изменений.
                 </p>
@@ -1759,6 +1913,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       scope: 'notes' as ExportScope,
                       label: 'Заметки',
                       count: notes.length,
+                    },
+                    {
+                      scope: 'pressure' as ExportScope,
+                      label: 'Дневник давления',
+                      count: pressureEntries.length,
                     },
                   ] as const
                 ).map((row) => {
