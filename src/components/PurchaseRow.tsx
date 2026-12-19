@@ -4,6 +4,7 @@ import {
   ArchiveRestore,
   Camera,
   Check,
+  Clock,
   Link2,
   MessageSquareText,
   Paperclip,
@@ -301,6 +302,35 @@ export const PurchaseRow: React.FC<PurchaseRowProps> = ({
         {/* Center: single-line title (+ clickable link icon) and compact metadata with middle dots */}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1 min-w-0">
+            {item.status === 'planned' && item.urgency && (
+              <span
+                title={
+                  item.urgency === 'soon'
+                    ? 'В ближайшее время'
+                    : item.urgency === 'upcoming'
+                      ? 'Вскоре'
+                      : 'В дальнейшем'
+                }
+                aria-label={
+                  item.urgency === 'soon'
+                    ? 'В ближайшее время'
+                    : item.urgency === 'upcoming'
+                      ? 'Вскоре'
+                      : 'В дальнейшем'
+                }
+                className="inline-flex items-center justify-center shrink-0"
+              >
+                <Clock
+                  className={`w-3.5 h-3.5 ${
+                    item.urgency === 'soon'
+                      ? 'text-red-500'
+                      : item.urgency === 'upcoming'
+                        ? 'text-amber-500'
+                        : 'text-emerald-600'
+                  }`}
+                />
+              </span>
+            )}
             <span className="text-[14px] font-medium text-[#232642] truncate leading-snug">
               {item.title || 'Без названия'}
             </span>

@@ -8,6 +8,7 @@ import {
   Check,
   ChevronDown,
   ClipboardList,
+  Clock,
   Copy,
   ExternalLink,
   Feather,
@@ -31,6 +32,7 @@ import {
   PurchaseAttachment,
   PurchaseItem,
   PurchaseStatus,
+  PurchaseUrgency,
   SizeChartEntry,
 } from '../types';
 import { AGE_PRESETS, formatAgeLimit, parseAgeInput } from '../utils/age';
@@ -184,6 +186,7 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
   const [attachmentError, setAttachmentError] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [status, setStatus] = useState<PurchaseStatus>(defaultStatus);
+  const [urgency, setUrgency] = useState<PurchaseUrgency | undefined>(undefined);
   const [isSaving, setIsSaving] = useState(false);
   const [cropFiles, setCropFiles] = useState<File[] | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -240,6 +243,7 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
       setAttachments(initialItem.attachments || []);
       setPhotos(getItemPhotos(initialItem));
       setStatus(initialItem.status);
+      setUrgency(initialItem.urgency);
     } else {
       setTitle('');
       setPriceInput('');
@@ -258,6 +262,7 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
       setAttachments([]);
       setPhotos([]);
       setStatus(defaultStatus);
+      setUrgency(undefined);
     }
   }, [isOpen, initialItem, defaultStatus, defaultCategoryId, categories]);
 
@@ -305,6 +310,7 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
     setRating(source.rating);
     setAttachments(source.attachments ? source.attachments.map((a) => ({ ...a })) : []);
     setPhotos(getItemPhotos(source));
+    setUrgency(source.urgency);
     setCopiedFromTitle(source.title);
     setCopyQuery(source.title);
     setIsCopyDropdownOpen(false);
@@ -475,6 +481,7 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
         link: link.trim() || undefined,
         note: note.trim() || undefined,
         rating,
+        urgency: finalStatus === 'planned' ? urgency : undefined,
         attachments: attachments.length > 0 ? attachments : undefined,
         photoDataUrl: photos[0],
         photos: photos.length > 0 ? photos : undefined,
@@ -921,6 +928,70 @@ export const PurchaseSheet: React.FC<PurchaseSheetProps> = ({
               <p className="text-xs text-[#5D6182]">Добавьте категории в настройках</p>
             )}
           </div>
+
+          {/* When to Buy / Priority Clock (Planned purchases) */}
+          {status === 'planned' && (
+            <div className="rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#5D6182]">
+                  Когда купить
+                </span>
+                {urgency && (
+                  <button
+                    type="button"
+                    onClick={() => setUrgency(undefined)}
+                    className="text-xs text-[#5D6182] hover:text-[#232642]"
+                  >
+                    Сбросить
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'soon' as PurchaseUrgency,
+                      label: 'В ближайшее время',
+                      iconClass: 'text-red-500',
+                      activeClass: 'bg-red-50 border-red-300 text-red-700',
+                    },
+                    {
+                      id: 'upcoming' as PurchaseUrgency,
+                      label: 'Вскоре',
+                      iconClass: 'text-amber-500',
+                      activeClass: 'bg-amber-50 border-amber-300 text-amber-700',
+                    },
+                    {
+                      id: 'later' as PurchaseUrgency,
+                      label: 'В дальнейшем',
+                      iconClass: 'text-emerald-600',
+                      activeClass: 'bg-emerald-50 border-emerald-300 text-emerald-700',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = urgency === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() =>
+                        setUrgency((prev) => (prev === opt.id ? undefined : opt.id))
+                      }
+                      className={`min-h-[44px] px-2 py-1.5 rounded-xl border text-[11px] font-semibold leading-tight flex flex-col items-center justify-center gap-1 text-center transition-colors ${
+                        selected
+                          ? opt.activeClass
+                          : 'bg-white border-[#B8AEE3]/45 text-[#232642] hover:bg-[#FADCFE]/25'
+                      }`}
+                    >
+                      <Clock className={`w-4 h-4 shrink-0 ${opt.iconClass}`} />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Size & Units (Единиц) */}
           <div className="grid grid-cols-2 gap-2.5">

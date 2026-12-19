@@ -5,9 +5,12 @@ import {
   Droplets,
   Footprints,
   HeartPulse,
+  Lightbulb,
   ListTodo,
   Scale,
   Settings,
+  ShoppingBag,
+  Sparkles,
   StickyNote,
 } from 'lucide-react';
 import {
@@ -18,6 +21,7 @@ import {
   HospitalItem,
   HospitalListConfig,
   KickEntry,
+  MainTab,
   NoteItem,
   OtherToolId,
   PurchaseItem,
@@ -25,10 +29,12 @@ import {
   TodoListConfig,
   TodoListId,
   WaterEntry,
+  WishItem,
 } from '../types';
 import { normalizeOtherToolsOrder } from '../db/storage';
 import { toLocalDateInput } from '../utils/pressureAnalytics';
 import { getLocalTodayIso } from '../utils/todoRecurrence';
+import { AppWishesView } from './AppWishesView';
 import { BloodPressureView } from './BloodPressureView';
 import { CompareView } from './CompareView';
 import { DeadlinesView } from './DeadlinesView';
@@ -40,10 +46,13 @@ import { formatWaterMl, WaterTrackerView } from './WaterTrackerView';
 
 export type OtherTool =
   | 'hub'
+  | 'planned'
+  | 'actual'
   | 'todos'
   | 'deadlines'
   | 'hospital'
   | 'notes'
+  | 'wishes'
   | 'pressure'
   | 'water'
   | 'kicks'
@@ -52,10 +61,12 @@ export type OtherTool =
 interface OtherTabViewProps {
   activeTool: OtherTool;
   onSelectTool: (tool: OtherTool) => void;
+  mainNavTabs: MainTab[];
   hiddenTools: OtherToolId[];
   toolsOrder?: OtherToolId[];
   onOpenOtherSettings: () => void;
   items: PurchaseItem[];
+  onOpenPurchaseEditor?: (purchase: PurchaseItem) => void;
   categories: Category[];
   currencies: Currency[];
   secondaryCurrencyForRub: string;
@@ -133,6 +144,10 @@ interface OtherTabViewProps {
   ) => Promise<void>;
   onDeleteWaterEntry: (id: string) => Promise<void>;
   kickEntries: KickEntry[];
+  kicksSortDirection: 'desc' | 'asc';
+  collapsedKickDays: Record<string, boolean>;
+  onChangeKicksSortDirection: (dir: 'desc' | 'asc') => Promise<void>;
+  onChangeCollapsedKickDays: (next: Record<string, boolean>) => Promise<void>;
   onSaveKickEntry: (
     entry: Omit<KickEntry, 'id' | 'createdAt'> & {
       id?: string;
@@ -140,16 +155,26 @@ interface OtherTabViewProps {
     }
   ) => Promise<void>;
   onDeleteKickEntry: (id: string) => Promise<void>;
+  wishes: WishItem[];
+  onSaveWish: (
+    wish: Omit<WishItem, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeleteWish: (id: string) => Promise<void>;
   onPreviewPurchasePhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
 }
 
 export const OtherTabView: React.FC<OtherTabViewProps> = ({
   activeTool,
   onSelectTool,
+  mainNavTabs,
   hiddenTools,
   toolsOrder,
   onOpenOtherSettings,
   items,
+  onOpenPurchaseEditor,
   categories,
   currencies,
   secondaryCurrencyForRub,
@@ -204,11 +229,19 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   onSaveWaterEntry,
   onDeleteWaterEntry,
   kickEntries,
+  kicksSortDirection,
+  collapsedKickDays,
+  onChangeKicksSortDirection,
+  onChangeCollapsedKickDays,
   onSaveKickEntry,
   onDeleteKickEntry,
+  wishes,
+  onSaveWish,
+  onDeleteWish,
   onPreviewPurchasePhoto,
 }) => {
   const activeTodoCount = todos.filter((t) => !t.done && !t.archived).length;
+  const activeWishesCount = wishes.filter((w) => !w.done).length;
   const activeDeadlines = todos.filter(
     (t) => !t.done && !t.archived && Boolean(t.deadline?.trim())
   );
@@ -229,19 +262,24 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
     (h) => getHospitalStatus(h) === 'packed'
   ).length;
 
+  const plannedItemsCount = items.filter((i) => i.status === 'planned').length;
+  const actualItemsCount = items.filter((i) => i.status === 'actual' && !i.archived).length;
+
   if (activeTool === 'hub') {
+    const showPlannedInHub = !mainNavTabs.includes('planned');
+    const showActualInHub = !mainNavTabs.includes('actual');
     const orderedToolIds = normalizeOtherToolsOrder(toolsOrder).filter(
-      (id) => !hiddenTools.includes(id)
+      (id) => !mainNavTabs.includes(id) && !hiddenTools.includes(id)
     );
 
-    if (orderedToolIds.length === 0) {
+    if (!showPlannedInHub && !showActualInHub && orderedToolIds.length === 0) {
       return (
         <div className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] px-6 py-12 text-center space-y-3 mt-1">
           <p className="text-sm font-semibold text-[#232642]">
-            Все разделы скрыты
+            Все разделы вынесены или скрыты
           </p>
           <p className="text-xs text-[#5D6182]">
-            Вы можете включить нужные разделы в настройках
+            Вы можете настроить отображение разделов и вкладок в настройках
           </p>
           <button
             type="button"
@@ -347,6 +385,27 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
               </div>
             </button>
           );
+        case 'wishes':
+          return (
+            <button
+              key="wishes"
+              type="button"
+              onClick={() => onSelectTool('wishes')}
+              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] hover:bg-[#FADCFE]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/70 flex items-center justify-center text-[#838BCC]">
+                <Lightbulb className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Пожелания</div>
+                {activeWishesCount > 0 && (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {activeWishesCount}
+                  </div>
+                )}
+              </div>
+            </button>
+          );
         case 'pressure': {
           const latest = pressureEntries[0];
           return (
@@ -438,6 +497,46 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
 
     return (
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 pt-1">
+        {showPlannedInHub && (
+          <button
+            key="planned"
+            type="button"
+            onClick={() => onSelectTool('planned')}
+            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#FADCFE]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#FADCFE]/75 flex items-center justify-center text-[#838BCC]">
+              <Sparkles className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Планируемые</div>
+              {plannedItemsCount > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {plannedItemsCount} товаров
+                </div>
+              )}
+            </div>
+          </button>
+        )}
+        {showActualInHub && (
+          <button
+            key="actual"
+            type="button"
+            onClick={() => onSelectTool('actual')}
+            className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#B8AEE3]/20 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#B8AEE3]/40 flex items-center justify-center text-[#838BCC]">
+              <ShoppingBag className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="text-sm font-semibold text-[#232642]">Фактические</div>
+              {actualItemsCount > 0 && (
+                <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                  {actualItemsCount} товаров
+                </div>
+              )}
+            </div>
+          </button>
+        )}
         {orderedToolIds.map((toolId) => renderTile(toolId))}
       </div>
     );
@@ -453,6 +552,8 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
         strikethroughPacked={hospitalStrikethroughPacked}
         purchaseItems={items}
         purchaseCategories={categories}
+        purchaseCurrencies={currencies}
+        secondaryCurrencyForRub={secondaryCurrencyForRub}
         onChangeCollapsedSections={onChangeCollapsedHospitalSections}
         onToggleStrikethroughPacked={onToggleHospitalStrikethroughPacked}
         onUpdateLists={onUpdateHospitalLists}
@@ -467,6 +568,7 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
         onRenameSection={onRenameHospitalSection}
         onDeleteSection={onDeleteHospitalSection}
         onPreviewPurchasePhoto={onPreviewPurchasePhoto}
+        onOpenPurchaseEditor={onOpenPurchaseEditor}
       />
     );
   }
@@ -501,6 +603,16 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
     );
   }
 
+  if (activeTool === 'wishes') {
+    return (
+      <AppWishesView
+        wishes={wishes}
+        onSaveWish={onSaveWish}
+        onDeleteWish={onDeleteWish}
+      />
+    );
+  }
+
   if (activeTool === 'pressure') {
     return (
       <BloodPressureView
@@ -530,6 +642,10 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
     return (
       <KicksTrackerView
         entries={kickEntries}
+        sortDirection={kicksSortDirection}
+        collapsedDays={collapsedKickDays}
+        onChangeSortDirection={onChangeKicksSortDirection}
+        onChangeCollapsedDays={onChangeCollapsedKickDays}
         onBack={() => onSelectTool('hub')}
         onSaveEntry={onSaveKickEntry}
         onDeleteEntry={onDeleteKickEntry}

@@ -20,7 +20,7 @@ import {
 
 interface WaterTrackerViewProps {
   entries: WaterEntry[];
-  onBack: () => void;
+  onBack?: () => void;
   onSaveEntry: (
     entry: Omit<WaterEntry, 'id' | 'createdAt'> & {
       id?: string;
@@ -234,14 +234,16 @@ export const WaterTrackerView: React.FC<WaterTrackerViewProps> = ({
       {/* Top Toolbar */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
-            aria-label="Назад"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
+              aria-label="Назад"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
 
           <div className="inline-flex items-center p-1 bg-[#B8AEE3]/25 rounded-xl">
             {(

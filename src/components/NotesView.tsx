@@ -15,7 +15,7 @@ import { useBackLayer } from '../utils/backNavigation';
 
 interface NotesViewProps {
   notes: NoteItem[];
-  onBack: () => void;
+  onBack?: () => void;
   onSaveNote: (
     note: Omit<NoteItem, 'id' | 'createdAt' | 'updatedAt'> & {
       id?: string;
@@ -127,14 +127,16 @@ export const NotesView: React.FC<NotesViewProps> = ({
     <div className="space-y-3">
       {/* Header Bar */}
       <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={onBack}
-          className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
-          aria-label="Назад"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
+            aria-label="Назад"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        )}
 
         <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-[#838BCC] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />

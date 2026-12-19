@@ -1,5 +1,7 @@
 export type PurchaseStatus = 'planned' | 'actual';
-export type MainTab = 'planned' | 'actual' | 'other';
+export type PurchaseUrgency = 'soon' | 'upcoming' | 'later';
+export type NavSectionId = 'planned' | 'actual' | OtherToolId;
+export type MainTab = NavSectionId | 'other';
 
 export interface Category {
   id: string;
@@ -47,6 +49,7 @@ export interface PurchaseItem {
   photos?: string[];
   createdAt: number;
   purchasedAt?: number;
+  urgency?: PurchaseUrgency;
   archived?: boolean;
   archivedAt?: number;
 }
@@ -125,6 +128,14 @@ export interface KickEntry {
   createdAt: number;
 }
 
+export interface WishItem {
+  id: string;
+  text: string;
+  done?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type HospitalCountry = string;
 
 export interface HospitalListConfig {
@@ -194,6 +205,12 @@ export type TrashEntry =
       kind: 'kicks';
       deletedAt: number;
       item: KickEntry;
+    }
+  | {
+      id: string;
+      kind: 'wish';
+      deletedAt: number;
+      item: WishItem;
     };
 
 export type OtherToolId =
@@ -204,9 +221,11 @@ export type OtherToolId =
   | 'kicks'
   | 'hospital'
   | 'notes'
+  | 'wishes'
   | 'compare';
 
 export type SortField =
+  | 'priority'
   | 'createdAt'
   | 'title'
   | 'priceRub'
@@ -234,6 +253,7 @@ export interface FilterState {
   search: string;
   categoryIds: string[];
   currencyCodes: string[];
+  urgencies?: PurchaseUrgency[];
   sizes: string[];
   materials: string[];
   purposes: string[];
@@ -276,4 +296,8 @@ export interface AppSettings {
   collapsedHospitalSections?: Record<string, boolean>;
   pressureThresholdSys?: number;
   pressureThresholdDia?: number;
+  kicksSortDirection?: 'desc' | 'asc';
+  collapsedKickDays?: Record<string, boolean>;
+  mainNavTabs?: MainTab[];
+  startTab?: MainTab;
 }

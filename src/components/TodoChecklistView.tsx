@@ -45,7 +45,7 @@ interface TodoChecklistViewProps {
   onToggleStrikethroughDone: () => Promise<void>;
   onUpdateLists: (nextLists: TodoListConfig[]) => Promise<void>;
   onDeleteList: (listId: string) => Promise<void>;
-  onBack: () => void;
+  onBack?: () => void;
   onToggleTodo: (id: string) => Promise<void>;
   onToggleArchiveTodo: (todo: TodoItem) => Promise<void>;
   onSaveTodo: (
@@ -336,14 +336,18 @@ export const TodoChecklistView: React.FC<TodoChecklistViewProps> = ({
     <div className="space-y-3">
       {/* Top Sub-view Header */}
       <div className="relative flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={onBack}
-          className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#C7F3F6]/45 rounded-xl shrink-0"
-          aria-label="Назад"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+        {onBack ? (
+          <button
+            type="button"
+            onClick={onBack}
+            className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#C7F3F6]/45 rounded-xl shrink-0"
+            aria-label="Назад"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        ) : (
+          <div className="min-w-[1px]" />
+        )}
 
         <div className="flex items-center gap-1.5 shrink-0">
           <button

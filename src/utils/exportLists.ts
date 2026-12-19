@@ -1593,27 +1593,27 @@ function renderBloodPressureReportSection(params: {
         accent: '#232642',
       },
       {
-        label: isEn ? 'Peak (Max)' : 'Пик (макс.)',
-        value: analytics.maxSysEntry
-          ? `${analytics.maxSysEntry.systolic}/${analytics.maxSysEntry.diastolic}`
+        label: isEn ? 'Maximum' : 'Максимум',
+        value: analytics.maxEntry
+          ? `${analytics.maxEntry.systolic}/${analytics.maxEntry.diastolic}`
           : '—',
-        sub: analytics.maxSysEntry
-          ? formatBpDateTime(analytics.maxSysEntry.measuredAt, lang, false)
+        sub: analytics.maxEntry
+          ? formatBpDateTime(analytics.maxEntry.measuredAt, lang, false)
           : '',
         accent:
-          analytics.maxSysEntry &&
-          (analytics.maxSysEntry.systolic >= threshold.sys ||
-            analytics.maxSysEntry.diastolic >= threshold.dia)
+          analytics.maxEntry &&
+          (analytics.maxEntry.systolic >= threshold.sys ||
+            analytics.maxEntry.diastolic >= threshold.dia)
             ? '#DC2626'
             : '#838BCC',
       },
       {
-        label: isEn ? 'Lowest (Min)' : 'Минимум',
-        value: analytics.minSysEntry
-          ? `${analytics.minSysEntry.systolic}/${analytics.minSysEntry.diastolic}`
+        label: isEn ? 'Minimum' : 'Минимум',
+        value: analytics.minEntry
+          ? `${analytics.minEntry.systolic}/${analytics.minEntry.diastolic}`
           : '—',
-        sub: analytics.minSysEntry
-          ? formatBpDateTime(analytics.minSysEntry.measuredAt, lang, false)
+        sub: analytics.minEntry
+          ? formatBpDateTime(analytics.minEntry.measuredAt, lang, false)
           : '',
         accent: '#4E88B8',
       },

@@ -9,18 +9,24 @@ import {
   Coins,
   Download,
   Droplets,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   FileText,
   FolderPlus,
   Footprints,
   HeartPulse,
   History,
+  LayoutGrid,
+  Lightbulb,
   ListTodo,
   Plus,
   RotateCcw,
   Ruler,
   Scale,
   Share2,
+  ShoppingBag,
+  Sparkles,
   StickyNote,
   Trash2,
   Upload,
@@ -31,7 +37,9 @@ import {
   createId,
   DEFAULT_HOSPITAL_LISTS,
   DEFAULT_TODO_LISTS,
+  normalizeMainNavTabs,
   normalizeOtherToolsOrder,
+  normalizeStartTab,
   sortSizeChart,
 } from '../db/storage';
 import {
@@ -41,6 +49,8 @@ import {
   Currency,
   HospitalItem,
   KickEntry,
+  MainTab,
+  NavSectionId,
   NoteItem,
   OtherToolId,
   PurchaseItem,
@@ -48,6 +58,7 @@ import {
   TodoItem,
   TrashEntry,
   WaterEntry,
+  WishItem,
 } from '../types';
 import { formatMoney } from '../utils/currency';
 import {
@@ -107,6 +118,7 @@ export interface ParsedBackupPayload {
   pressure?: BloodPressureEntry[];
   water?: WaterEntry[];
   kicks?: KickEntry[];
+  wishes?: WishItem[];
   trash?: TrashEntry[];
 }
 
@@ -124,6 +136,7 @@ interface SettingsViewProps {
   pressureEntries: BloodPressureEntry[];
   waterEntries: WaterEntry[];
   kickEntries: KickEntry[];
+  wishes: WishItem[];
   trash: TrashEntry[];
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onImportBackup: (mode: 'replace' | 'merge', payload: ParsedBackupPayload) => Promise<void>;
@@ -160,6 +173,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   pressureEntries,
   waterEntries,
   kickEntries,
+  wishes,
   trash,
   onSaveSettings,
   onImportBackup,
@@ -196,6 +210,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     pressure: true,
     water: true,
     kicks: true,
+    wishes: true,
     trash: true,
   });
 
@@ -216,6 +231,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Release notes modal
   const [isReleasesOpen, setIsReleasesOpen] = useState(false);
+  const [showNavEditorInPurchases, setShowNavEditorInPurchases] = useState(false);
 
   useBackLayer(isOpen, onClose);
   useBackLayer(isOpen && isBackupExportOpen, () => setIsBackupExportOpen(false));
@@ -229,6 +245,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (isOpen) {
       setPurchasesSection(initialPurchasesSection);
       setOtherSection(initialOtherSection);
+      setShowNavEditorInPurchases(false);
       setBackupMessage(null);
       setIsBackupExportOpen(false);
       setPendingImport(null);
@@ -268,6 +285,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const orderedOtherToolIds = useMemo(
     () => normalizeOtherToolsOrder(settings.otherToolsOrder),
     [settings.otherToolsOrder]
+  );
+
+  const mainNavTabs = useMemo(
+    () => normalizeMainNavTabs(settings.mainNavTabs),
+    [settings.mainNavTabs]
+  );
+
+  const startTab = useMemo(
+    () => normalizeStartTab(settings.startTab, mainNavTabs),
+    [settings.startTab, mainNavTabs]
   );
 
   if (!isOpen) return null;
@@ -404,6 +431,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       pressure: true,
       water: true,
       kicks: true,
+      wishes: true,
       trash: true,
     });
     setIsBackupExportOpen(true);
@@ -416,6 +444,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const scopedSettings: Partial<AppSettings> = {
       hiddenOtherTools: settings.hiddenOtherTools,
       otherToolsOrder: settings.otherToolsOrder,
+      mainNavTabs: settings.mainNavTabs,
+      startTab: settings.startTab,
     };
     if (backupSelection.purchases) {
       scopedSettings.categories = settings.categories;
@@ -438,6 +468,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       scopedSettings.collapsedHospitalSections = settings.collapsedHospitalSections;
       scopedSettings.hospitalStrikethroughPacked = settings.hospitalStrikethroughPacked;
     }
+    if (backupSelection.kicks) {
+      scopedSettings.kicksSortDirection = settings.kicksSortDirection;
+      scopedSettings.collapsedKickDays = settings.collapsedKickDays;
+    }
 
     const payload: Record<string, unknown> = {
       exportedAt: new Date().toISOString(),
@@ -450,6 +484,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (backupSelection.pressure) payload.pressure = pressureEntries;
     if (backupSelection.water) payload.water = waterEntries;
     if (backupSelection.kicks) payload.kicks = kickEntries;
+    if (backupSelection.wishes) payload.wishes = wishes;
     if (backupSelection.trash) payload.trash = trash;
 
     const jsonString = JSON.stringify(payload, null, 2);
@@ -495,6 +530,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         Array.isArray(parsed.pressure) ||
         Array.isArray(parsed.water) ||
         Array.isArray(parsed.kicks) ||
+        Array.isArray(parsed.wishes) ||
         Array.isArray(parsed.trash);
       if (!parsed || typeof parsed !== 'object' || (!hasAnyArray && !parsed.settings)) {
         setBackupMessage('Неверный формат файла');
@@ -512,6 +548,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         pressure: Array.isArray(parsed.pressure) ? parsed.pressure : undefined,
         water: Array.isArray(parsed.water) ? parsed.water : undefined,
         kicks: Array.isArray(parsed.kicks) ? parsed.kicks : undefined,
+        wishes: Array.isArray(parsed.wishes) ? parsed.wishes : undefined,
         trash: Array.isArray(parsed.trash) ? parsed.trash : undefined,
       });
     } catch {
@@ -536,6 +573,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       Array.isArray(payload.pressure) ? `давление: ${payload.pressure.length}` : null,
       Array.isArray(payload.water) ? `вода: ${payload.water.length}` : null,
       Array.isArray(payload.kicks) ? `толчки: ${payload.kicks.length}` : null,
+      Array.isArray(payload.wishes) ? `пожеланий: ${payload.wishes.length}` : null,
     ].filter(Boolean);
     const details = summaryParts.length > 0 ? ` (${summaryParts.join(', ')})` : '';
     setBackupMessage(
@@ -620,11 +658,445 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     await onSaveSettings({ ...settings, otherToolsOrder: copy });
   };
 
+  const handleSetSectionPlacement = async (
+    sectionId: NavSectionId,
+    placement: 'tab' | 'other'
+  ) => {
+    const isInTabs = mainNavTabs.includes(sectionId);
+    let nextTabs = mainNavTabs;
+    if (placement === 'tab' && !isInTabs) {
+      const otherIdx = mainNavTabs.indexOf('other');
+      if (otherIdx >= 0) {
+        nextTabs = [
+          ...mainNavTabs.slice(0, otherIdx),
+          sectionId,
+          ...mainNavTabs.slice(otherIdx),
+        ];
+      } else {
+        nextTabs = [...mainNavTabs, sectionId];
+      }
+    } else if (placement === 'other' && isInTabs) {
+      nextTabs = normalizeMainNavTabs(mainNavTabs.filter((t) => t !== sectionId));
+    }
+    const nextStart = normalizeStartTab(settings.startTab, nextTabs);
+    await onSaveSettings({
+      ...settings,
+      mainNavTabs: nextTabs,
+      startTab: nextStart,
+    });
+  };
+
+  const handleMoveNavTab = async (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= mainNavTabs.length) return;
+    const copy = [...mainNavTabs];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(target, 0, moved);
+    await onSaveSettings({ ...settings, mainNavTabs: copy });
+  };
+
+  const handleSetStartTab = async (tab: MainTab) => {
+    await onSaveSettings({
+      ...settings,
+      startTab: normalizeStartTab(tab, mainNavTabs),
+    });
+  };
+
+  const navMetaById: Record<
+    MainTab,
+    { title: string; desc: string; icon: React.ReactNode }
+  > = {
+    planned: {
+      title: 'Планируемые',
+      desc: 'Список запланированных покупок',
+      icon: <Sparkles className="w-4 h-4 text-[#838BCC]" />,
+    },
+    actual: {
+      title: 'Фактические',
+      desc: 'Купленные товары и расходы',
+      icon: <ShoppingBag className="w-4 h-4 text-[#838BCC]" />,
+    },
+    other: {
+      title: 'Другое',
+      desc: 'Главный экран дополнительных разделов',
+      icon: <LayoutGrid className="w-4 h-4 text-[#838BCC]" />,
+    },
+    todos: {
+      title: 'Список дел',
+      desc: 'Личные задачи и напоминания',
+      icon: <ListTodo className="w-4 h-4 text-[#838BCC]" />,
+    },
+    deadlines: {
+      title: 'Дедлайны',
+      desc: 'Сводный список задач со сроком',
+      icon: <CalendarClock className="w-4 h-4 text-[#838BCC]" />,
+    },
+    hospital: {
+      title: 'В роддом',
+      desc: 'Чек-листы сумок и документов',
+      icon: <Baby className="w-4 h-4 text-[#838BCC]" />,
+    },
+    notes: {
+      title: 'Заметки',
+      desc: 'Важные записи, группы крови и памятки',
+      icon: <StickyNote className="w-4 h-4 text-[#838BCC]" />,
+    },
+    wishes: {
+      title: 'Пожелания',
+      desc: 'Идеи для приложения и быстрая выгрузка',
+      icon: <Lightbulb className="w-4 h-4 text-[#838BCC]" />,
+    },
+    pressure: {
+      title: 'Давление',
+      desc: 'Дневник измерений и отчёты PDF',
+      icon: <HeartPulse className="w-4 h-4 text-[#838BCC]" />,
+    },
+    water: {
+      title: 'Вода',
+      desc: 'Быстрый трекер выпитой воды за день',
+      icon: <Droplets className="w-4 h-4 text-[#4E88B8]" />,
+    },
+    kicks: {
+      title: 'Толчки',
+      desc: 'Отметка эпизодов шевелений и итог дня',
+      icon: <Footprints className="w-4 h-4 text-[#838BCC]" />,
+    },
+    compare: {
+      title: 'Сравнить',
+      desc: 'Сравнение товаров и цены за единицу',
+      icon: <Scale className="w-4 h-4 text-[#838BCC]" />,
+    },
+  };
+
+  const renderNavigationAndSections = () => (
+    <div className="space-y-4">
+      {/* Start Tab Picker */}
+      <div className="rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 p-3.5 space-y-2.5">
+        <div>
+          <h3 className="font-display text-sm font-semibold text-[#232642]">
+            Стартовая вкладка
+          </h3>
+          <p className="text-xs text-[#5D6182] mt-0.5">
+            Открывается первой при запуске приложения
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {mainNavTabs.map((tab) => {
+            const meta = navMetaById[tab];
+            const isSelected = startTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => void handleSetStartTab(tab)}
+                className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition-colors ${
+                  isSelected
+                    ? 'bg-[#838BCC] border-[#838BCC] text-[#FEFDF9]'
+                    : 'bg-white border-[#B8AEE3]/50 text-[#232642] hover:bg-[#FADCFE]/25'
+                }`}
+              >
+                <span className={isSelected ? '[&_svg]:text-[#FEFDF9]' : ''}>{meta.icon}</span>
+                <span>{meta.title}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Main Navigation Tabs Order */}
+      <div className="space-y-2">
+        <div className="px-1 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[#5D6182]">
+            Порядок вкладок в навигации
+          </span>
+          <span className="text-[11px] text-[#5D6182] tabular-nums">
+            {mainNavTabs.length}
+          </span>
+        </div>
+
+        <div className="rounded-2xl border border-[#B8AEE3]/45 divide-y divide-[#B8AEE3]/30 overflow-hidden bg-white">
+          {mainNavTabs.map((tab, idx) => {
+            const meta = navMetaById[tab];
+            const isStart = startTab === tab;
+            return (
+              <div
+                key={tab}
+                className="p-2.5 sm:p-3 bg-[#FEFDF9] flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
+                    {meta.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-sm font-semibold text-[#232642] truncate">
+                        {meta.title}
+                      </span>
+                      {isStart && (
+                        <span className="text-[10px] font-semibold text-[#838BCC] bg-[#FADCFE]/65 px-1.5 py-0.5 rounded-md shrink-0">
+                          Старт
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-[#5D6182] truncate">
+                      {tab === 'other'
+                        ? 'Всегда остаётся в навигации'
+                        : meta.desc}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-0.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => void handleMoveNavTab(idx, -1)}
+                    className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                    aria-label={`Сдвинуть «${meta.title}» вверх`}
+                  >
+                    <ArrowUp className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === mainNavTabs.length - 1}
+                    onClick={() => void handleMoveNavTab(idx, 1)}
+                    className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                    aria-label={`Сдвинуть «${meta.title}» вниз`}
+                  >
+                    <ArrowDown className="w-4 h-4" />
+                  </button>
+                  {tab !== 'other' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSetSectionPlacement(tab, 'other')}
+                      title="Перенести в «Другое»"
+                      aria-label={`Перенести «${meta.title}» в «Другое»`}
+                      className="min-h-[38px] min-w-[34px] flex items-center justify-center rounded-lg text-[#5D6182] hover:text-[#838BCC] hover:bg-[#FADCFE]/45"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Placement of Purchases (Planned / Actual) */}
+      <div className="space-y-2">
+        <div className="px-1 text-xs font-semibold text-[#5D6182]">
+          Покупки: во вкладках или в «Другом»
+        </div>
+
+        <div className="rounded-2xl border border-[#B8AEE3]/45 divide-y divide-[#B8AEE3]/30 overflow-hidden bg-white">
+          {(['planned', 'actual'] as const).map((purchaseTabId) => {
+            const meta = navMetaById[purchaseTabId];
+            const isTab = mainNavTabs.includes(purchaseTabId);
+            return (
+              <div
+                key={purchaseTabId}
+                className="p-3 bg-[#FEFDF9] flex items-center justify-between gap-2"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
+                    {meta.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#232642] truncate">
+                      {meta.title}
+                    </div>
+                    <div className="text-[11px] text-[#5D6182] truncate">
+                      {isTab ? 'Отдельная вкладка' : 'Плитка в «Другом»'}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="inline-flex items-center p-0.5 bg-[#B8AEE3]/25 rounded-xl shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleSetSectionPlacement(purchaseTabId, 'tab')}
+                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      isTab
+                        ? 'bg-[#838BCC] text-[#FEFDF9]'
+                        : 'text-[#5D6182] hover:text-[#232642]'
+                    }`}
+                  >
+                    Вкладка
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSetSectionPlacement(purchaseTabId, 'other')}
+                    className={`min-h-[34px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                      !isTab
+                        ? 'bg-[#838BCC] text-[#FEFDF9]'
+                        : 'text-[#5D6182] hover:text-[#232642]'
+                    }`}
+                  >
+                    В Другое
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Tools Placement & Order in "Другое" */}
+      <div className="space-y-2">
+        <div className="px-1 text-xs font-semibold text-[#5D6182]">
+          Разделы: вкладка, порядок и видимость в «Другом»
+        </div>
+
+        <div className="rounded-2xl border border-[#B8AEE3]/45 divide-y divide-[#B8AEE3]/30 overflow-hidden bg-white">
+          {orderedOtherToolIds.map((toolId, idx) => {
+            const tool = navMetaById[toolId];
+            const isTab = mainNavTabs.includes(toolId);
+            const isVisibleInOther = !(settings.hiddenOtherTools || []).includes(toolId);
+            return (
+              <div
+                key={toolId}
+                className="p-3 bg-[#FEFDF9] space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
+                      {tool.icon}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[#232642] truncate">
+                        {tool.title}
+                      </div>
+                      <div className="text-[11px] text-[#5D6182] truncate">
+                        {tool.desc}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="inline-flex items-center p-0.5 bg-[#B8AEE3]/25 rounded-xl shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => void handleSetSectionPlacement(toolId, 'tab')}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        isTab
+                          ? 'bg-[#838BCC] text-[#FEFDF9]'
+                          : 'text-[#5D6182] hover:text-[#232642]'
+                      }`}
+                    >
+                      Вкладка
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSetSectionPlacement(toolId, 'other')}
+                      className={`min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold transition-colors ${
+                        !isTab
+                          ? 'bg-[#838BCC] text-[#FEFDF9]'
+                          : 'text-[#5D6182] hover:text-[#232642]'
+                      }`}
+                    >
+                      В Другое
+                    </button>
+                  </div>
+                </div>
+
+                {!isTab && (
+                  <div className="flex items-center justify-between gap-2 pl-11 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => void toggleHiddenTool(toolId)}
+                      className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                        isVisibleInOther
+                          ? 'border-[#B8AEE3]/45 bg-white text-[#232642]'
+                          : 'border-[#B8AEE3]/30 bg-[#F5F7FC] text-[#5D6182]'
+                      }`}
+                    >
+                      {isVisibleInOther ? (
+                        <>
+                          <Eye className="w-3.5 h-3.5 text-[#838BCC]" />
+                          <span>Виден в «Другом»</span>
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>Скрыт в «Другом»</span>
+                        </>
+                      )}
+                    </button>
+
+                    <div className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => void handleMoveOtherTool(idx, -1)}
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                        aria-label={`Поднять «${tool.title}»`}
+                      >
+                        <ArrowUp className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === orderedOtherToolIds.length - 1}
+                        onClick={() => void handleMoveOtherTool(idx, 1)}
+                        className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
+                        aria-label={`Опустить «${tool.title}»`}
+                      >
+                        <ArrowDown className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+
   const nonBaseCurrencies = settings.currencies.filter((c) => c.code !== 'RUB');
   const activeSection = mode === 'purchases' ? purchasesSection : otherSection;
 
-  const renderAppSection = () => (
+  const renderAppSection = () => {
+    if (mode === 'purchases' && showNavEditorInPurchases) {
+      return (
+        <div className="space-y-3">
+          <button
+            type="button"
+            onClick={() => setShowNavEditorInPurchases(false)}
+            className="min-h-[38px] px-3 rounded-xl border border-[#B8AEE3]/50 bg-white text-xs font-semibold text-[#232642] hover:bg-[#FADCFE]/25 inline-flex items-center gap-1.5"
+          >
+            <span>← Назад к общим настройкам</span>
+          </button>
+          {renderNavigationAndSections()}
+        </div>
+      );
+    }
+
+    return (
     <div className="space-y-4">
+      {mode === 'purchases' && (
+        <div className="rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 p-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <LayoutGrid className="w-4 h-4 text-[#838BCC] shrink-0" />
+              <h3 className="font-display text-sm font-semibold text-[#232642]">
+                Вкладки и «Другое»
+              </h3>
+            </div>
+            <p className="text-xs text-[#5D6182] mt-0.5 leading-relaxed">
+              Порядок вкладок, стартовый экран и перенос разделов (старт: {navMetaById[startTab].title})
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowNavEditorInPurchases(true)}
+            className="min-h-[40px] px-3.5 rounded-xl bg-[#FADCFE]/55 hover:bg-[#FADCFE]/85 text-xs font-semibold text-[#232642] shrink-0"
+          >
+            Настроить
+          </button>
+        </div>
+      )}
+
       {mode === 'purchases' && (
         <div className="rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 p-4 flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -757,7 +1229,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div
@@ -1203,121 +1676,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
           {mode === 'other' && activeSection === 'sections' && (
             <div className="space-y-4">
-              <div className="space-y-2">
-                <div className="px-1 text-xs font-semibold text-[#5D6182]">
-                  Плитки в разделе «Другое» (порядок и видимость)
-                </div>
-
-                <div className="rounded-2xl border border-[#B8AEE3]/45 divide-y divide-[#B8AEE3]/30 overflow-hidden bg-white">
-                  {(() => {
-                    const metaById: Record<
-                      OtherToolId,
-                      { title: string; desc: string; icon: React.ReactNode }
-                    > = {
-                      todos: {
-                        title: 'Список дел',
-                        desc: 'Личные задачи и напоминания',
-                        icon: <ListTodo className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      deadlines: {
-                        title: 'Дедлайны',
-                        desc: 'Сводный список задач со сроком',
-                        icon: <CalendarClock className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      hospital: {
-                        title: 'В роддом',
-                        desc: 'Чек-листы сумок и документов',
-                        icon: <Baby className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      notes: {
-                        title: 'Заметки',
-                        desc: 'Важные записи, группы крови и памятки',
-                        icon: <StickyNote className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      pressure: {
-                        title: 'Давление',
-                        desc: 'Дневник измерений и отчёты PDF',
-                        icon: <HeartPulse className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      water: {
-                        title: 'Вода',
-                        desc: 'Быстрый трекер выпитой воды за день',
-                        icon: <Droplets className="w-4 h-4 text-[#4E88B8]" />,
-                      },
-                      kicks: {
-                        title: 'Толчки',
-                        desc: 'Отметка эпизодов шевелений и итог дня',
-                        icon: <Footprints className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                      compare: {
-                        title: 'Сравнить',
-                        desc: 'Сравнение товаров и цены за единицу',
-                        icon: <Scale className="w-4 h-4 text-[#838BCC]" />,
-                      },
-                    };
-
-                    return orderedOtherToolIds.map((toolId, idx) => {
-                      const tool = metaById[toolId];
-                      const isVisible = !(settings.hiddenOtherTools || []).includes(toolId);
-                      return (
-                        <div
-                          key={toolId}
-                          className="p-3 bg-[#FEFDF9] flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                            <div className="w-9 h-9 rounded-xl bg-[#FADCFE]/50 flex items-center justify-center shrink-0">
-                              {tool.icon}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-sm font-semibold text-[#232642] truncate">
-                                {tool.title}
-                              </div>
-                              <div className="text-xs text-[#5D6182] truncate">{tool.desc}</div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => void handleMoveOtherTool(idx, -1)}
-                              className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
-                              aria-label={`Поднять «${tool.title}»`}
-                            >
-                              <ArrowUp className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === orderedOtherToolIds.length - 1}
-                              onClick={() => void handleMoveOtherTool(idx, 1)}
-                              className="min-h-[38px] min-w-[32px] flex items-center justify-center rounded-lg text-[#5D6182] hover:bg-[#B8AEE3]/20 disabled:opacity-25"
-                              aria-label={`Опустить «${tool.title}»`}
-                            >
-                              <ArrowDown className="w-4 h-4" />
-                            </button>
-                            <button
-                              type="button"
-                              role="switch"
-                              aria-checked={isVisible}
-                              aria-label={`Отображать «${tool.title}»`}
-                              onClick={() => void toggleHiddenTool(toolId)}
-                              className={`relative ml-1 inline-flex h-7 w-12 shrink-0 items-center rounded-full transition-colors ${
-                                isVisible ? 'bg-[#838BCC]' : 'bg-[#B8AEE3]/50'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-5 w-5 transform rounded-full bg-[#FEFDF9] shadow-sm transition-transform ${
-                                  isVisible ? 'translate-x-6' : 'translate-x-1'
-                                }`}
-                              />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
+              {renderNavigationAndSections()}
 
               <div className="rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/45 p-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -1524,6 +1883,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         ]
                           .filter(Boolean)
                           .join(' · ');
+                      } else if (entry.kind === 'wish') {
+                        const w = entry.item;
+                        title = w.text.trim() || 'Пожелание';
+                        emoji = '💡';
+                        subtitle = ['Пожелания', formatDeletedAt(entry.deletedAt)]
+                          .filter(Boolean)
+                          .join(' · ');
                       } else {
                         title = entry.item.title;
                         emoji = '👶';
@@ -1652,6 +2018,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       pressure: !allSelected,
                       water: !allSelected,
                       kicks: !allSelected,
+                      wishes: !allSelected,
                       trash: !allSelected,
                     });
                   }}
@@ -1700,6 +2067,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       key: 'kicks' as const,
                       label: 'Толчки',
                       count: kickEntries.length,
+                    },
+                    {
+                      key: 'wishes' as const,
+                      label: 'Пожелания',
+                      count: wishes.length,
                     },
                     {
                       key: 'trash' as const,
@@ -1804,6 +2176,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Array.isArray(pendingImport.kicks)
                     ? `толчки — ${pendingImport.kicks.length}`
                     : null,
+                  Array.isArray(pendingImport.wishes)
+                    ? `пожелания — ${pendingImport.wishes.length}`
+                    : null,
                   Array.isArray(pendingImport.trash)
                     ? `корзина — ${pendingImport.trash.length}`
                     : null,
@@ -1817,7 +2192,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 !Array.isArray(pendingImport.notes) ||
                 !Array.isArray(pendingImport.pressure) ||
                 !Array.isArray(pendingImport.water) ||
-                !Array.isArray(pendingImport.kicks)) && (
+                !Array.isArray(pendingImport.kicks) ||
+                !Array.isArray(pendingImport.wishes)) && (
                 <p className="text-[11px] text-[#5D6182] leading-snug">
                   Невыбранные разделы останутся без изменений.
                 </p>

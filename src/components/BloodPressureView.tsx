@@ -39,7 +39,7 @@ interface BloodPressureViewProps {
   thresholdSys: number;
   thresholdDia: number;
   onUpdateThreshold: (sys: number, dia: number) => Promise<void>;
-  onBack: () => void;
+  onBack?: () => void;
   onSaveEntry: (
     entry: Omit<BloodPressureEntry, 'id' | 'createdAt'> & {
       id?: string;
@@ -498,14 +498,16 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
       {/* Top Toolbar */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
-            aria-label="Назад"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
+              aria-label="Назад"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
 
           {/* Period segmented selector */}
           <div className="inline-flex items-center p-1 bg-[#B8AEE3]/25 rounded-xl">
@@ -783,23 +785,23 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
             </div>
 
             <div className="p-3">
-              <div className="text-[11px] font-semibold text-[#5D6182]">Пик (макс.)</div>
+              <div className="text-[11px] font-semibold text-[#5D6182]">Максимум</div>
               <div
                 className={`mt-0.5 text-lg font-bold tabular-nums ${
-                  analytics.maxSysEntry &&
-                  (analytics.maxSysEntry.systolic >= threshold.sys ||
-                    analytics.maxSysEntry.diastolic >= threshold.dia)
+                  analytics.maxEntry &&
+                  (analytics.maxEntry.systolic >= threshold.sys ||
+                    analytics.maxEntry.diastolic >= threshold.dia)
                     ? 'text-[#DC2626]'
                     : 'text-[#838BCC]'
                 }`}
               >
-                {analytics.maxSysEntry
-                  ? `${analytics.maxSysEntry.systolic}/${analytics.maxSysEntry.diastolic}`
+                {analytics.maxEntry
+                  ? `${analytics.maxEntry.systolic}/${analytics.maxEntry.diastolic}`
                   : '—'}
               </div>
               <div className="text-[11px] text-[#5D6182] truncate">
-                {analytics.maxSysEntry
-                  ? formatBpDateTime(analytics.maxSysEntry.measuredAt, 'ru', false)
+                {analytics.maxEntry
+                  ? formatBpDateTime(analytics.maxEntry.measuredAt, 'ru', false)
                   : ''}
               </div>
             </div>
@@ -807,13 +809,13 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
             <div className="p-3 border-r sm:border-r-0 border-[#B8AEE3]/30">
               <div className="text-[11px] font-semibold text-[#5D6182]">Минимум</div>
               <div className="mt-0.5 text-lg font-bold text-[#4E88B8] tabular-nums">
-                {analytics.minSysEntry
-                  ? `${analytics.minSysEntry.systolic}/${analytics.minSysEntry.diastolic}`
+                {analytics.minEntry
+                  ? `${analytics.minEntry.systolic}/${analytics.minEntry.diastolic}`
                   : '—'}
               </div>
               <div className="text-[11px] text-[#5D6182] truncate">
-                {analytics.minSysEntry
-                  ? formatBpDateTime(analytics.minSysEntry.measuredAt, 'ru', false)
+                {analytics.minEntry
+                  ? formatBpDateTime(analytics.minEntry.measuredAt, 'ru', false)
                   : ''}
               </div>
             </div>

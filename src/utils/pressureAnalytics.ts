@@ -64,9 +64,9 @@ export interface PressureAnalytics {
   avgPulse: number | null;
   minPulse: number | null;
   maxPulse: number | null;
-  maxSysEntry: BloodPressureEntry | null;
+  maxEntry: BloodPressureEntry | null;
   maxDiaEntry: BloodPressureEntry | null;
-  minSysEntry: BloodPressureEntry | null;
+  minEntry: BloodPressureEntry | null;
   highThresholdCount: number;
   elevated130Count: number;
   lowCount: number;
@@ -74,6 +74,21 @@ export interface PressureAnalytics {
   peakDayByAverage: DaySummaryStat | null;
   timeSlots: TimeSlotStat[];
   peakTimeSlot: TimeSlotStat | null;
+}
+
+export function getPressureHighScore(
+  systolic: number,
+  diastolic: number,
+  threshold?: Partial<PressureThreshold>
+): number {
+  const t = resolvePressureThreshold(threshold);
+  const isAbove = systolic >= t.sys || diastolic >= t.dia ? 10 : 0;
+  return isAbove + systolic / t.sys + diastolic / t.dia;
+}
+
+export function getPressureLowScore(systolic: number, diastolic: number): number {
+  const isLow = systolic < 90 || diastolic < 60 ? -10 : 0;
+  return isLow + systolic / 120 + diastolic / 80;
 }
 
 export function isPressureAboveThreshold(
@@ -258,9 +273,9 @@ export function analyzeBloodPressure(
       avgPulse: null,
       minPulse: null,
       maxPulse: null,
-      maxSysEntry: null,
+      maxEntry: null,
       maxDiaEntry: null,
-      minSysEntry: null,
+      minEntry: null,
       highThresholdCount: 0,
       elevated130Count: 0,
       lowCount: 0,
@@ -278,9 +293,15 @@ export function analyzeBloodPressure(
   let minPulse: number | null = null;
   let maxPulse: number | null = null;
 
-  let maxSysEntry = entries[0];
+  let maxEntry = entries[0];
+  let maxHighScore = getPressureHighScore(
+    entries[0].systolic,
+    entries[0].diastolic,
+    resolvedThreshold
+  );
   let maxDiaEntry = entries[0];
-  let minSysEntry = entries[0];
+  let minEntry = entries[0];
+  let minLowScore = getPressureLowScore(entries[0].systolic, entries[0].diastolic);
   let highThresholdCount = 0;
   let elevated130Count = 0;
   let lowCount = 0;
@@ -299,11 +320,13 @@ export function analyzeBloodPressure(
       maxPulse = maxPulse === null ? e.pulse : Math.max(maxPulse, e.pulse);
     }
 
+    const highScore = getPressureHighScore(e.systolic, e.diastolic, resolvedThreshold);
     if (
-      e.systolic > maxSysEntry.systolic ||
-      (e.systolic === maxSysEntry.systolic && e.diastolic > maxSysEntry.diastolic)
+      highScore > maxHighScore ||
+      (highScore === maxHighScore && e.systolic + e.diastolic > maxEntry.systolic + maxEntry.diastolic)
     ) {
-      maxSysEntry = e;
+      maxEntry = e;
+      maxHighScore = highScore;
     }
     if (
       e.diastolic > maxDiaEntry.diastolic ||
@@ -311,11 +334,13 @@ export function analyzeBloodPressure(
     ) {
       maxDiaEntry = e;
     }
+    const lowScore = getPressureLowScore(e.systolic, e.diastolic);
     if (
-      e.systolic < minSysEntry.systolic ||
-      (e.systolic === minSysEntry.systolic && e.diastolic < minSysEntry.diastolic)
+      lowScore < minLowScore ||
+      (lowScore === minLowScore && e.systolic + e.diastolic < minEntry.systolic + minEntry.diastolic)
     ) {
-      minSysEntry = e;
+      minEntry = e;
+      minLowScore = lowScore;
     }
 
     if (e.systolic >= resolvedThreshold.sys || e.diastolic >= resolvedThreshold.dia) {
@@ -344,14 +369,25 @@ export function analyzeBloodPressure(
     let dSumSys = 0;
     let dSumDia = 0;
     let peak = list[0];
+    let peakScore = getPressureHighScore(
+      list[0].systolic,
+      list[0].diastolic,
+      resolvedThreshold
+    );
     for (const item of list) {
       dSumSys += item.systolic;
       dSumDia += item.diastolic;
+      const itemScore = getPressureHighScore(
+        item.systolic,
+        item.diastolic,
+        resolvedThreshold
+      );
       if (
-        item.systolic > peak.systolic ||
-        (item.systolic === peak.systolic && item.diastolic > peak.diastolic)
+        itemScore > peakScore ||
+        (itemScore === peakScore && item.systolic + item.diastolic > peak.systolic + peak.diastolic)
       ) {
         peak = item;
+        peakScore = itemScore;
       }
     }
     dayStats.push({
@@ -367,22 +403,20 @@ export function analyzeBloodPressure(
   }
 
   let peakDayByReading: DaySummaryStat | null = null;
+  let peakDayByReadingScore = -Infinity;
   let peakDayByAverage: DaySummaryStat | null = null;
+  let peakDayByAverageScore = -Infinity;
 
   for (const ds of dayStats) {
-    if (
-      !peakDayByReading ||
-      ds.maxSys > peakDayByReading.maxSys ||
-      (ds.maxSys === peakDayByReading.maxSys && ds.maxDia > peakDayByReading.maxDia)
-    ) {
+    const readScore = getPressureHighScore(ds.maxSys, ds.maxDia, resolvedThreshold);
+    if (!peakDayByReading || readScore > peakDayByReadingScore) {
       peakDayByReading = ds;
+      peakDayByReadingScore = readScore;
     }
-    if (
-      !peakDayByAverage ||
-      ds.avgSys > peakDayByAverage.avgSys ||
-      (ds.avgSys === peakDayByAverage.avgSys && ds.avgDia > peakDayByAverage.avgDia)
-    ) {
+    const avgScore = getPressureHighScore(ds.avgSys, ds.avgDia, resolvedThreshold);
+    if (!peakDayByAverage || avgScore > peakDayByAverageScore) {
       peakDayByAverage = ds;
+      peakDayByAverageScore = avgScore;
     }
   }
 
@@ -395,13 +429,24 @@ export function analyzeBloodPressure(
     let sDia = 0;
     let sPulse = 0;
     let pCnt = 0;
-    let mSys = 0;
-    let mDia = 0;
+    let slotPeak = list[0];
+    let slotPeakScore = getPressureHighScore(
+      list[0].systolic,
+      list[0].diastolic,
+      resolvedThreshold
+    );
     for (const item of list) {
       sSys += item.systolic;
       sDia += item.diastolic;
-      mSys = Math.max(mSys, item.systolic);
-      mDia = Math.max(mDia, item.diastolic);
+      const itemScore = getPressureHighScore(
+        item.systolic,
+        item.diastolic,
+        resolvedThreshold
+      );
+      if (itemScore > slotPeakScore) {
+        slotPeak = item;
+        slotPeakScore = itemScore;
+      }
       if (item.pulse !== null && item.pulse !== undefined && item.pulse > 0) {
         sPulse += item.pulse;
         pCnt += 1;
@@ -413,19 +458,18 @@ export function analyzeBloodPressure(
       avgSys: Math.round(sSys / list.length),
       avgDia: Math.round(sDia / list.length),
       avgPulse: pCnt > 0 ? Math.round(sPulse / pCnt) : null,
-      maxSys: mSys,
-      maxDia: mDia,
+      maxSys: slotPeak.systolic,
+      maxDia: slotPeak.diastolic,
     });
   }
 
   let peakTimeSlot: TimeSlotStat | null = null;
+  let peakTimeSlotScore = -Infinity;
   for (const ts of timeSlots) {
-    if (
-      !peakTimeSlot ||
-      ts.avgSys > peakTimeSlot.avgSys ||
-      (ts.avgSys === peakTimeSlot.avgSys && ts.avgDia > peakTimeSlot.avgDia)
-    ) {
+    const score = getPressureHighScore(ts.avgSys, ts.avgDia, resolvedThreshold);
+    if (!peakTimeSlot || score > peakTimeSlotScore) {
       peakTimeSlot = ts;
+      peakTimeSlotScore = score;
     }
   }
 
@@ -437,9 +481,9 @@ export function analyzeBloodPressure(
     avgPulse: pulseCount > 0 ? Math.round(sumPulse / pulseCount) : null,
     minPulse,
     maxPulse,
-    maxSysEntry,
+    maxEntry,
     maxDiaEntry,
-    minSysEntry,
+    minEntry,
     highThresholdCount,
     elevated130Count,
     lowCount,
@@ -467,8 +511,8 @@ export function buildPressureInsights(
   const t = analytics.threshold;
   const items: PressureInsightItem[] = [];
 
-  if (analytics.maxSysEntry) {
-    const peak = analytics.maxSysEntry;
+  if (analytics.maxEntry) {
+    const peak = analytics.maxEntry;
     const slotLabel = getTimeSlotLabel(getTimeSlotId(peak.measuredAt), lang);
     const peakDate = formatBpDate(peak.measuredAt, lang, false);
     const peakTime = formatBpTime(peak.measuredAt);
@@ -476,10 +520,25 @@ export function buildPressureInsights(
 
     items.push({
       id: 'peak',
-      label: isEn ? 'Peak reading' : 'Макс. пик',
+      label: isEn ? 'Maximum' : 'Максимум',
       value: `${peak.systolic}/${peak.diastolic}`,
       detail: `${peakDate}, ${peakTime} · ${slotLabel}`,
       tone: isHigh ? 'alert' : 'accent',
+    });
+  }
+
+  if (analytics.minEntry) {
+    const low = analytics.minEntry;
+    const slotLabel = getTimeSlotLabel(getTimeSlotId(low.measuredAt), lang);
+    const lowDate = formatBpDate(low.measuredAt, lang, false);
+    const lowTime = formatBpTime(low.measuredAt);
+
+    items.push({
+      id: 'min',
+      label: isEn ? 'Minimum' : 'Минимум',
+      value: `${low.systolic}/${low.diastolic}`,
+      detail: `${lowDate}, ${lowTime} · ${slotLabel}`,
+      tone: 'neutral',
     });
   }
 

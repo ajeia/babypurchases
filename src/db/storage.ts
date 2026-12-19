@@ -12,6 +12,8 @@ import {
   HospitalItem,
   HospitalListConfig,
   KickEntry,
+  MainTab,
+  NavSectionId,
   NoteItem,
   OtherToolId,
   PurchaseItem,
@@ -20,10 +22,11 @@ import {
   TodoListConfig,
   TrashEntry,
   WaterEntry,
+  WishItem,
 } from '../types';
 
 const DB_NAME = 'baby_purchases_db';
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 const STORE_ITEMS = 'items';
 const STORE_SETTINGS = 'settings';
 const STORE_TODOS = 'todos';
@@ -33,6 +36,7 @@ const STORE_NOTES = 'notes';
 const STORE_PRESSURE = 'pressure_entries';
 const STORE_WATER = 'water_entries';
 const STORE_KICKS = 'kick_entries';
+const STORE_WISHES = 'app_wishes';
 const SETTINGS_KEY = 'app_settings';
 const HOSPITAL_SEEDED_KEY = 'hospital_seeded_v1';
 const HOSPITAL_THAILAND_SEEDED_KEY = 'hospital_thailand_seeded_v1';
@@ -100,8 +104,44 @@ export const DEFAULT_OTHER_TOOLS_ORDER: OtherToolId[] = [
   'kicks',
   'hospital',
   'notes',
+  'wishes',
   'compare',
 ];
+
+export const ALL_NAV_SECTIONS: NavSectionId[] = [
+  'planned',
+  'actual',
+  ...DEFAULT_OTHER_TOOLS_ORDER,
+];
+
+export const DEFAULT_MAIN_TABS: MainTab[] = ['planned', 'actual', 'other'];
+
+export function normalizeMainNavTabs(tabs?: MainTab[]): MainTab[] {
+  if (!Array.isArray(tabs) || tabs.length === 0) {
+    return [...DEFAULT_MAIN_TABS];
+  }
+  const validSet = new Set<MainTab>([...ALL_NAV_SECTIONS, 'other']);
+  const result: MainTab[] = [];
+  for (const t of tabs) {
+    if (validSet.has(t) && !result.includes(t)) {
+      result.push(t);
+    }
+  }
+  if (!result.includes('other')) {
+    result.push('other');
+  }
+  return result.length > 0 ? result : [...DEFAULT_MAIN_TABS];
+}
+
+export function normalizeStartTab(
+  startTab: MainTab | undefined,
+  mainNavTabs: MainTab[]
+): MainTab {
+  if (startTab && mainNavTabs.includes(startTab)) {
+    return startTab;
+  }
+  return mainNavTabs[0] || 'other';
+}
 
 export function normalizeOtherToolsOrder(order?: OtherToolId[]): OtherToolId[] {
   const validSet = new Set<OtherToolId>(DEFAULT_OTHER_TOOLS_ORDER);
@@ -171,6 +211,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   collapsedHospitalSections: {},
   pressureThresholdSys: DEFAULT_PRESSURE_THRESHOLD_SYS,
   pressureThresholdDia: DEFAULT_PRESSURE_THRESHOLD_DIA,
+  kicksSortDirection: 'desc',
+  collapsedKickDays: {},
+  mainNavTabs: [...DEFAULT_MAIN_TABS],
+  startTab: 'planned',
 };
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -206,6 +250,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_KICKS)) {
         db.createObjectStore(STORE_KICKS, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(STORE_WISHES)) {
+        db.createObjectStore(STORE_WISHES, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -221,6 +268,7 @@ export async function loadAllData(): Promise<{
   pressureEntries: BloodPressureEntry[];
   waterEntries: WaterEntry[];
   kickEntries: KickEntry[];
+  wishes: WishItem[];
   trash: TrashEntry[];
   settings: AppSettings;
 }> {
@@ -282,6 +330,14 @@ export async function loadAllData(): Promise<{
       req.onerror = () => reject(req.error);
     });
     kickEntries.sort((a, b) => b.measuredAt - a.measuredAt);
+
+    const wishes = await new Promise<WishItem[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_WISHES, 'readonly');
+      const req = tx.objectStore(STORE_WISHES).getAll();
+      req.onsuccess = () => resolve((req.result as WishItem[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    wishes.sort((a, b) => b.createdAt - a.createdAt);
 
     const trash = await new Promise<TrashEntry[]>((resolve, reject) => {
       const tx = db.transaction(STORE_TRASH, 'readonly');
@@ -462,6 +518,18 @@ export async function loadAllData(): Promise<{
               pressureThresholdDia: norm.dia,
             };
           })(),
+          kicksSortDirection: settings.kicksSortDirection === 'asc' ? 'asc' : 'desc',
+          collapsedKickDays:
+            settings.collapsedKickDays && typeof settings.collapsedKickDays === 'object'
+              ? settings.collapsedKickDays
+              : {},
+          ...(() => {
+            const mainNavTabs = normalizeMainNavTabs(settings.mainNavTabs);
+            return {
+              mainNavTabs,
+              startTab: normalizeStartTab(settings.startTab, mainNavTabs),
+            };
+          })(),
         }
       : DEFAULT_SETTINGS;
 
@@ -486,6 +554,7 @@ export async function loadAllData(): Promise<{
       pressureEntries,
       waterEntries,
       kickEntries,
+      wishes,
       trash,
       settings: mergedSettings,
     };
@@ -501,6 +570,7 @@ export async function loadAllData(): Promise<{
       pressureEntries: [],
       waterEntries: [],
       kickEntries: [],
+      wishes: [],
       trash: [],
       settings: DEFAULT_SETTINGS,
     };
@@ -761,6 +831,26 @@ export async function deleteKickEntry(id: string): Promise<void> {
   });
 }
 
+export async function saveWishItem(wish: WishItem): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_WISHES, 'readwrite');
+    tx.objectStore(STORE_WISHES).put(wish);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function deleteWishItem(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_WISHES, 'readwrite');
+    tx.objectStore(STORE_WISHES).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -780,7 +870,8 @@ export async function replaceAllData(
   notes?: NoteItem[],
   pressureEntries?: BloodPressureEntry[],
   waterEntries?: WaterEntry[],
-  kickEntries?: KickEntry[]
+  kickEntries?: KickEntry[],
+  wishes?: WishItem[]
 ): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -795,6 +886,7 @@ export async function replaceAllData(
         STORE_PRESSURE,
         STORE_WATER,
         STORE_KICKS,
+        STORE_WISHES,
       ],
       'readwrite'
     );
@@ -847,6 +939,13 @@ export async function replaceAllData(
       kStore.clear();
       for (const entry of kickEntries) {
         kStore.put(entry);
+      }
+    }
+    if (Array.isArray(wishes)) {
+      const wishesStore = tx.objectStore(STORE_WISHES);
+      wishesStore.clear();
+      for (const wish of wishes) {
+        wishesStore.put(wish);
       }
     }
     if (Array.isArray(trash)) {

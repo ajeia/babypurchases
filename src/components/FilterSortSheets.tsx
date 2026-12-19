@@ -4,18 +4,27 @@ import {
   ArrowUpDown,
   ArrowUpNarrowWide,
   Check,
+  Clock,
   RotateCcw,
   SlidersHorizontal,
   Star,
   X,
 } from 'lucide-react';
-import { Category, Currency, FilterState, SortConfig, SortField } from '../types';
+import {
+  Category,
+  Currency,
+  FilterState,
+  PurchaseUrgency,
+  SortConfig,
+  SortField,
+} from '../types';
 import { useBackLayer } from '../utils/backNavigation';
 
 export const EMPTY_FILTER: FilterState = {
   search: '',
   categoryIds: [],
   currencyCodes: [],
+  urgencies: [],
   sizes: [],
   materials: [],
   purposes: [],
@@ -41,6 +50,7 @@ export function countActiveFilters(
   if (!ignoreSearch && filter.search.trim()) count++;
   if (!ignoreCategoryFilter && filter.categoryIds.length > 0) count++;
   if (filter.currencyCodes.length > 0) count++;
+  if ((filter.urgencies?.length || 0) > 0) count++;
   if (filter.sizes.length > 0) count++;
   if (filter.materials.length > 0) count++;
   if ((filter.purposes?.length || 0) > 0) count++;
@@ -57,6 +67,7 @@ export function countActiveFilters(
 }
 
 const SORT_OPTIONS: { field: SortField; label: string }[] = [
+  { field: 'priority', label: 'По приоритету' },
   { field: 'createdAt', label: 'По дате добавления' },
   { field: 'title', label: 'По наименованию' },
   { field: 'priceRub', label: 'По стоимости (в ₽)' },
@@ -193,6 +204,7 @@ interface FilterSheetProps {
   availableBrands: string[];
   availableStores: string[];
   hideCategoryFilter?: boolean;
+  showUrgencyFilter?: boolean;
   onChange: (next: FilterState) => void;
   onClose: () => void;
 }
@@ -208,6 +220,7 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
   availableBrands,
   availableStores,
   hideCategoryFilter = false,
+  showUrgencyFilter = false,
   onChange,
   onClose,
 }) => {
@@ -301,6 +314,59 @@ export const FilterSheet: React.FC<FilterSheetProps> = ({
                     >
                       <span>{cat.emoji}</span>
                       <span>{cat.name}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Purchase Urgency Filter (Planned) */}
+          {showUrgencyFilter && (
+            <div className="space-y-2">
+              <div className="text-xs font-semibold text-[#5D6182]">Когда купить</div>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'soon' as PurchaseUrgency,
+                      label: 'В ближайшее время',
+                      iconClass: 'text-red-500',
+                    },
+                    {
+                      id: 'upcoming' as PurchaseUrgency,
+                      label: 'Вскоре',
+                      iconClass: 'text-amber-500',
+                    },
+                    {
+                      id: 'later' as PurchaseUrgency,
+                      label: 'В дальнейшем',
+                      iconClass: 'text-emerald-600',
+                    },
+                  ] as const
+                ).map((opt) => {
+                  const selected = (filter.urgencies || []).includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const current = filter.urgencies || [];
+                        const next = current.includes(opt.id)
+                          ? current.filter((u) => u !== opt.id)
+                          : [...current, opt.id];
+                        onChange({ ...filter, urgencies: next });
+                      }}
+                      className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        selected
+                          ? 'bg-[#838BCC] text-[#FEFDF9]'
+                          : 'bg-white border border-[#B8AEE3]/45 text-[#232642] hover:bg-[#FADCFE]/25'
+                      }`}
+                    >
+                      <Clock
+                        className={`w-3.5 h-3.5 ${selected ? 'text-[#FEFDF9]' : opt.iconClass}`}
+                      />
+                      <span>{opt.label}</span>
                     </button>
                   );
                 })}

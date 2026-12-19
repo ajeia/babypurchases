@@ -7,31 +7,42 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Clock,
+  ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   FolderPlus,
   Layers,
   Link2,
   ListPlus,
   Menu,
   Minus,
+  Paperclip,
   Pencil,
   Plus,
   Search,
   Settings,
   ShoppingBag,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
 import {
   Category,
+  Currency,
   HospitalCountry,
   HospitalItem,
   HospitalItemStatus,
   HospitalListConfig,
   PurchaseItem,
+  PurchaseUrgency,
 } from '../types';
-import { getItemPhotos } from '../utils/image';
+import { formatAgeLimit } from '../utils/age';
+import { formatFileSize, openOrDownloadAttachment } from '../utils/attachments';
+import { formatMoney, getSecondaryConversion } from '../utils/currency';
+import { getItemPhotos, sanitizeExternalUrl } from '../utils/image';
+import { calculateUnitPrice, formatUnitPrice, parseUnitCount } from '../utils/units';
 import { useBackLayer } from '../utils/backNavigation';
 
 interface HospitalChecklistViewProps {
@@ -42,11 +53,13 @@ interface HospitalChecklistViewProps {
   strikethroughPacked: boolean;
   purchaseItems: PurchaseItem[];
   purchaseCategories: Category[];
+  purchaseCurrencies?: Currency[];
+  secondaryCurrencyForRub?: string;
   onChangeCollapsedSections: (next: Record<string, boolean>) => Promise<void>;
   onToggleStrikethroughPacked: () => Promise<void>;
   onUpdateLists: (nextLists: HospitalListConfig[]) => Promise<void>;
   onDeleteList: (listId: string) => Promise<void>;
-  onBack: () => void;
+  onBack?: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
   onTogglePacked: (id: string) => Promise<void>;
   onSaveItem: (
@@ -59,6 +72,7 @@ interface HospitalChecklistViewProps {
   onRenameSection: (country: HospitalCountry, oldName: string, newName: string) => Promise<void>;
   onDeleteSection: (country: HospitalCountry, sectionName: string) => Promise<void>;
   onPreviewPurchasePhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
+  onOpenPurchaseEditor?: (purchase: PurchaseItem) => void;
 }
 
 const SWIPE_THRESHOLD = 82;
@@ -90,7 +104,7 @@ interface HospitalRowProps {
   onToggle: (id: string) => void;
   onEdit: (item: HospitalItem) => void;
   onRequestDelete: (item: HospitalItem) => void;
-  onPreviewPhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
+  onOpenLinkedPurchases: (purchases: PurchaseItem[]) => void;
 }
 
 const HospitalRow: React.FC<HospitalRowProps> = ({
@@ -101,7 +115,7 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
   onToggle,
   onEdit,
   onRequestDelete,
-  onPreviewPhoto,
+  onOpenLinkedPurchases,
 }) => {
   const [dragOffset, setDragOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
@@ -298,26 +312,18 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
           )}
         </div>
 
-        {/* Linked purchase photo preview on the right (shows first photo; tap opens full carousel) */}
+        {/* Linked purchase popup trigger on the right */}
         {firstLinked && (
           <button
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              if (linkedPhotoEntries.length > 0 && onPreviewPhoto) {
-                onPreviewPhoto(
-                  linkedPhotoEntries.map((entry) => entry.src),
-                  firstLinked.title,
-                  linkedPhotoEntries.map((entry) => entry.title)
-                );
-              } else {
-                onEdit(item);
-              }
+              onOpenLinkedPurchases(linkedPurchases);
             }}
-            aria-label={`Связанная покупка: ${firstLinked.title}`}
+            aria-label={`Посмотреть привязанную покупку: ${firstLinked.title}`}
             title={firstLinked.title}
-            className="relative w-9 h-9 rounded-lg overflow-hidden bg-[#FADCFE]/40 border border-[#B8AEE3]/50 flex items-center justify-center shrink-0"
+            className="relative w-9 h-9 rounded-lg overflow-hidden bg-[#FADCFE]/40 border border-[#B8AEE3]/50 hover:border-[#838BCC] flex items-center justify-center shrink-0 transition-colors"
           >
             {firstLinkedPhoto ? (
               <img
@@ -328,6 +334,11 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
               />
             ) : (
               <span className="text-sm leading-none">{firstLinkedCat?.emoji || '🛍️'}</span>
+            )}
+            {linkedPurchases.length > 1 && (
+              <span className="absolute bottom-0 right-0 px-1 rounded-tl-md bg-[#232642]/80 text-[9px] font-bold text-[#FEFDF9] tabular-nums leading-tight">
+                +{linkedPurchases.length - 1}
+              </span>
             )}
           </button>
         )}
@@ -344,6 +355,8 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
   strikethroughPacked,
   purchaseItems,
   purchaseCategories,
+  purchaseCurrencies = [],
+  secondaryCurrencyForRub = 'THB',
   onChangeCollapsedSections,
   onToggleStrikethroughPacked,
   onUpdateLists,
@@ -359,6 +372,7 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
   onRenameSection,
   onDeleteSection,
   onPreviewPurchasePhoto,
+  onOpenPurchaseEditor,
 }) => {
   const visibleLists = useMemo(() => {
     const visible = hospitalLists.filter((l) => !l.hidden);
@@ -411,6 +425,12 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
   );
   const [purchasePickerCategoryId, setPurchasePickerCategoryId] = useState<string>('all');
 
+  // Linked purchase quick-view popup modal
+  const [linkedPurchasePopup, setLinkedPurchasePopup] = useState<{
+    list: PurchaseItem[];
+    index: number;
+  } | null>(null);
+
   // Delete confirmation modal
   const [pendingDelete, setPendingDelete] = useState<HospitalItem | null>(null);
 
@@ -428,6 +448,7 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
   useBackLayer(isEditorOpen, () => setIsEditorOpen(false));
   useBackLayer(isPurchasePickerOpen, () => setIsPurchasePickerOpen(false));
   useBackLayer(isListSettingsOpen, () => setIsListSettingsOpen(false));
+  useBackLayer(Boolean(linkedPurchasePopup), () => setLinkedPurchasePopup(null));
   useBackLayer(Boolean(pendingDelete), () => setPendingDelete(null));
   useBackLayer(Boolean(pendingDeleteList), () => setPendingDeleteList(null));
   useBackLayer(Boolean(pendingDeleteSection), () => setPendingDeleteSection(null));
@@ -834,14 +855,16 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
             <Menu className="w-5 h-5" />
           </button>
 
-          <button
-            type="button"
-            onClick={onBack}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
-            aria-label="Назад"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
+              aria-label="Назад"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -1179,7 +1202,9 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
                                 onToggle={onTogglePacked}
                                 onEdit={(it) => openEditor(it)}
                                 onRequestDelete={setPendingDelete}
-                                onPreviewPhoto={onPreviewPurchasePhoto}
+                                onOpenLinkedPurchases={(listOfPurchases) =>
+                                  setLinkedPurchasePopup({ list: listOfPurchases, index: 0 })
+                                }
                               />
                             );
                           })
@@ -1515,39 +1540,37 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
                         >
                           <button
                             type="button"
-                            onClick={() => {
-                              if (pPhotos.length > 0 && onPreviewPurchasePhoto) {
-                                onPreviewPurchasePhoto(pPhotos, p.title);
-                              }
-                            }}
-                            disabled={pPhotos.length === 0}
-                            className="w-8 h-8 rounded-lg overflow-hidden bg-[#FADCFE]/45 flex items-center justify-center shrink-0"
-                            aria-label={pPhotos.length > 0 ? `Открыть фото: ${p.title}` : p.title}
+                            onClick={() =>
+                              setLinkedPurchasePopup({ list: [p], index: 0 })
+                            }
+                            className="flex-1 min-w-0 flex items-center gap-2 text-left hover:bg-[#FADCFE]/20 rounded-lg p-0.5 transition-colors"
                           >
-                            {cover ? (
-                              <img
-                                src={cover}
-                                alt=""
-                                referrerPolicy="no-referrer"
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              <span className="text-sm">{cat?.emoji || '🛍️'}</span>
-                            )}
+                            <div className="w-8 h-8 rounded-lg overflow-hidden bg-[#FADCFE]/45 flex items-center justify-center shrink-0">
+                              {cover ? (
+                                <img
+                                  src={cover}
+                                  alt=""
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-sm">{cat?.emoji || '🛍️'}</span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-medium text-[#232642] truncate">
+                                {p.title}
+                              </div>
+                              <div className="text-[11px] text-[#5D6182]">
+                                {p.status === 'planned' ? 'Планируемые' : 'Фактические'}
+                              </div>
+                            </div>
                           </button>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-medium text-[#232642] truncate">
-                              {p.title}
-                            </div>
-                            <div className="text-[11px] text-[#5D6182]">
-                              {p.status === 'planned' ? 'Планируемые' : 'Фактические'}
-                            </div>
-                          </div>
                           <button
                             type="button"
                             onClick={() => toggleLinkedPurchase(pid)}
                             aria-label={`Отвязать ${p.title}`}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#5D6182] hover:text-red-600"
+                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg text-[#5D6182] hover:text-red-600 shrink-0"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -2095,6 +2118,345 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Linked Purchase Quick-View Popup Modal */}
+      {linkedPurchasePopup &&
+        linkedPurchasePopup.list[linkedPurchasePopup.index] &&
+        (() => {
+          const activePurchase = linkedPurchasePopup.list[linkedPurchasePopup.index];
+          const pPhotos = getItemPhotos(activePurchase);
+          const pCat = purchaseCategoryMap.get(activePurchase.categoryId);
+          const pCur = purchaseCurrencies.find((c) => c.code === activePurchase.currencyCode) ?? {
+            code: activePurchase.currencyCode,
+            symbol: activePurchase.currencyCode === 'RUB' ? '₽' : activePurchase.currencyCode,
+            name: activePurchase.currencyCode,
+            rateToRub: 1,
+          };
+          const hasPrice = activePurchase.price !== null && activePurchase.price > 0;
+          const secondary =
+            hasPrice && purchaseCurrencies.length > 0
+              ? getSecondaryConversion(
+                  activePurchase.price,
+                  activePurchase.currencyCode,
+                  purchaseCurrencies,
+                  secondaryCurrencyForRub
+                )
+              : null;
+          const unitPrice = hasPrice
+            ? calculateUnitPrice(activePurchase.price, activePurchase.quantity)
+            : null;
+          const parsedUnits = parseUnitCount(activePurchase.quantity);
+          const secondaryUnitPrice =
+            secondary && parsedUnits && parsedUnits > 0
+              ? secondary.amount / parsedUnits
+              : null;
+          const safeLink = sanitizeExternalUrl(activePurchase.link);
+          const ageText = formatAgeLimit(activePurchase.ageMonths, activePurchase.ageLabel);
+
+          const urgencyMeta: Record<
+            PurchaseUrgency,
+            { label: string; badgeClass: string }
+          > = {
+            soon: {
+              label: 'В ближайшее время',
+              badgeClass: 'bg-red-50 border-red-200 text-red-700',
+            },
+            upcoming: {
+              label: 'Вскоре',
+              badgeClass: 'bg-amber-50 border-amber-200 text-amber-700',
+            },
+            later: {
+              label: 'В дальнейшем',
+              badgeClass: 'bg-emerald-50 border-emerald-200 text-emerald-700',
+            },
+          };
+          const urgencyInfo =
+            activePurchase.status === 'planned' && activePurchase.urgency
+              ? urgencyMeta[activePurchase.urgency]
+              : null;
+
+          const detailRows = [
+            { label: 'Размер', value: activePurchase.size?.trim() },
+            { label: 'Единиц', value: activePurchase.quantity?.trim() },
+            { label: 'Материал', value: activePurchase.material?.trim() },
+            { label: 'Назначение', value: activePurchase.purpose?.trim() },
+            { label: 'Бренд', value: activePurchase.brand?.trim() },
+            { label: 'Магазин', value: activePurchase.store?.trim() },
+            { label: 'Возраст', value: ageText || undefined },
+          ].filter((r): r is { label: string; value: string } => Boolean(r.value));
+
+          return (
+            <div
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-[#232642]/55 backdrop-blur-xs sm:p-4"
+              onClick={() => setLinkedPurchasePopup(null)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full sm:max-w-lg max-h-[88dvh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-[#FEFDF9] border border-[#B8AEE3]/50 shadow-2xl overflow-hidden"
+              >
+                <div className="sm:hidden pt-2.5 pb-1 flex justify-center">
+                  <div className="w-10 h-1.5 rounded-full bg-[#B8AEE3]/70" />
+                </div>
+
+                {/* Header */}
+                <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-[#B8AEE3]/35">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span className="px-2.5 py-1 rounded-lg bg-[#FADCFE]/55 text-xs font-semibold text-[#232642]">
+                      {activePurchase.status === 'planned' ? 'Планируется' : 'Покупка'}
+                    </span>
+                    {pCat && (
+                      <span className="text-xs font-medium text-[#5D6182] truncate">
+                        {pCat.emoji} {pCat.name}
+                      </span>
+                    )}
+                    {urgencyInfo && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${urgencyInfo.badgeClass}`}
+                      >
+                        <Clock className="w-3 h-3" />
+                        <span>{urgencyInfo.label}</span>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLinkedPurchasePopup(null)}
+                    className="min-h-[40px] min-w-[40px] -mr-1.5 flex items-center justify-center rounded-xl text-[#5D6182] shrink-0"
+                    aria-label="Закрыть"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Switcher when multiple purchases linked */}
+                {linkedPurchasePopup.list.length > 1 && (
+                  <div className="px-4 py-2 border-b border-[#B8AEE3]/25 bg-[#FADCFE]/18 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    {linkedPurchasePopup.list.map((lp, idx) => (
+                      <button
+                        key={lp.id}
+                        type="button"
+                        onClick={() =>
+                          setLinkedPurchasePopup((prev) =>
+                            prev ? { ...prev, index: idx } : null
+                          )
+                        }
+                        className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          linkedPurchasePopup.index === idx
+                            ? 'bg-[#838BCC] text-[#FEFDF9]'
+                            : 'bg-white border border-[#B8AEE3]/45 text-[#232642]'
+                        }`}
+                      >
+                        {lp.title}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Body */}
+                <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3.5">
+                  <div className="flex items-start gap-3">
+                    {pPhotos.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (onPreviewPurchasePhoto) {
+                            onPreviewPurchasePhoto(pPhotos, activePurchase.title);
+                          }
+                        }}
+                        className="w-18 h-18 rounded-2xl overflow-hidden border border-[#B8AEE3]/50 bg-[#FADCFE]/35 shrink-0"
+                        aria-label={`Открыть фото: ${activePurchase.title}`}
+                      >
+                        <img
+                          src={pPhotos[0]}
+                          alt={activePurchase.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      </button>
+                    ) : (
+                      <div className="w-14 h-14 rounded-2xl bg-[#FADCFE]/45 border border-[#B8AEE3]/40 flex items-center justify-center shrink-0 text-2xl">
+                        {pCat?.emoji || '🛍️'}
+                      </div>
+                    )}
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <h3 className="font-display text-base font-semibold text-[#232642] leading-snug break-words">
+                        {activePurchase.title}
+                      </h3>
+                      {hasPrice && activePurchase.price !== null && (
+                        <div className="space-y-0.5">
+                          <div className="text-lg font-bold text-[#232642] tabular-nums">
+                            {formatMoney(activePurchase.price, pCur.symbol)}
+                            {secondary && (
+                              <span className="ml-2 text-xs font-medium text-[#5D6182]">
+                                ≈ {formatMoney(secondary.amount, secondary.currency.symbol)}
+                              </span>
+                            )}
+                          </div>
+                          {unitPrice !== null && (
+                            <div className="text-xs text-[#5D6182] tabular-nums">
+                              Цена за ед.: {formatUnitPrice(unitPrice, pCur.symbol)}
+                              {secondaryUnitPrice !== null && secondary
+                                ? ` · ≈ ${formatUnitPrice(
+                                    secondaryUnitPrice,
+                                    secondary.currency.symbol
+                                  )}`
+                                : ''}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {activePurchase.rating !== undefined &&
+                        activePurchase.rating >= 1 &&
+                        activePurchase.rating <= 5 && (
+                          <div className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 tabular-nums">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500" />
+                            <span>{activePurchase.rating} / 5</span>
+                          </div>
+                        )}
+                    </div>
+                  </div>
+
+                  {pPhotos.length > 1 && (
+                    <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                      {pPhotos.map((src, idx) => (
+                        <button
+                          key={`${idx}-${src.slice(0, 20)}`}
+                          type="button"
+                          onClick={() => {
+                            if (onPreviewPurchasePhoto) {
+                              onPreviewPurchasePhoto(
+                                [src, ...pPhotos.filter((_, pIdx) => pIdx !== idx)],
+                                activePurchase.title
+                              );
+                            }
+                          }}
+                          className="w-14 h-14 rounded-xl overflow-hidden border border-[#B8AEE3]/45 shrink-0"
+                          aria-label={`Фото ${idx + 1}`}
+                        >
+                          <img
+                            src={src}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {detailRows.length > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {detailRows.map((row) => (
+                        <div
+                          key={row.label}
+                          className="rounded-xl bg-white border border-[#B8AEE3]/35 px-3 py-2"
+                        >
+                          <div className="text-[11px] font-medium text-[#5D6182]">
+                            {row.label}
+                          </div>
+                          <div className="text-xs font-semibold text-[#232642] break-words mt-0.5">
+                            {row.value}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {safeLink && (
+                    <a
+                      href={safeLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[42px] px-3.5 rounded-xl bg-[#A4C6E9]/30 hover:bg-[#A4C6E9]/45 border border-[#A4C6E9]/60 text-xs font-semibold text-[#232642] flex items-center justify-between gap-2"
+                    >
+                      <span className="inline-flex items-center gap-2 min-w-0">
+                        <Link2 className="w-4 h-4 text-[#838BCC] shrink-0" />
+                        <span className="truncate">Открыть ссылку на товар</span>
+                      </span>
+                      <ExternalLink className="w-4 h-4 text-[#838BCC] shrink-0" />
+                    </a>
+                  )}
+
+                  {activePurchase.note?.trim() && (
+                    <div className="rounded-xl bg-white border border-[#B8AEE3]/35 p-3 space-y-1">
+                      <div className="text-[11px] font-semibold text-[#5D6182]">
+                        Примечание
+                      </div>
+                      <p className="text-xs text-[#232642] whitespace-pre-wrap break-words leading-relaxed">
+                        {activePurchase.note}
+                      </p>
+                    </div>
+                  )}
+
+                  {activePurchase.attachments && activePurchase.attachments.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-[#5D6182] flex items-center gap-1">
+                        <Paperclip className="w-3.5 h-3.5 text-[#838BCC]" />
+                        <span>Вложения</span>
+                      </div>
+                      {activePurchase.attachments.map((att) => (
+                        <button
+                          key={att.id}
+                          type="button"
+                          onClick={() =>
+                            openOrDownloadAttachment(att, (dataUrl, attTitle) => {
+                              if (onPreviewPurchasePhoto) {
+                                onPreviewPurchasePhoto([dataUrl], attTitle);
+                              }
+                            })
+                          }
+                          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white border border-[#B8AEE3]/35 text-left"
+                        >
+                          <div className="w-8 h-8 rounded-lg bg-[#FADCFE]/45 flex items-center justify-center shrink-0 text-[#838BCC]">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-medium text-[#232642] truncate">
+                              {att.name}
+                            </div>
+                            <div className="text-[11px] text-[#5D6182] tabular-nums">
+                              {formatFileSize(att.size)}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer */}
+                <div
+                  className={`px-4 py-3 pb-safe border-t border-[#B8AEE3]/35 bg-[#FEFDF9] ${
+                    onOpenPurchaseEditor ? 'grid grid-cols-2 gap-2.5' : ''
+                  }`}
+                >
+                  {onOpenPurchaseEditor && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLinkedPurchasePopup(null);
+                        setIsEditorOpen(false);
+                        onOpenPurchaseEditor(activePurchase);
+                      }}
+                      className="min-h-[44px] px-3 rounded-xl border border-[#B8AEE3]/55 bg-white text-sm font-semibold text-[#232642] inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-[#838BCC]" />
+                      <span>Редактировать</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setLinkedPurchasePopup(null)}
+                    className="w-full min-h-[44px] px-3 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-sm font-semibold"
+                  >
+                    Вернуться к списку
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 };

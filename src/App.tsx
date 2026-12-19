@@ -1,26 +1,43 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowUpDown,
+  Baby,
+  CalendarClock,
+  Droplets,
+  Footprints,
+  HeartPulse,
   LayoutGrid,
+  Lightbulb,
+  ListTodo,
   Menu,
   MessageSquareText,
   Pencil,
   Plus,
+  Scale,
   Search,
   Settings,
   ShoppingBag,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Undo2,
   X,
 } from 'lucide-react';
+import { AppWishesView } from './components/AppWishesView';
+import { BloodPressureView } from './components/BloodPressureView';
 import { CategoryDrawer } from './components/CategoryDrawer';
+import { CompareView } from './components/CompareView';
+import { DeadlinesView } from './components/DeadlinesView';
 import {
   countActiveFilters,
   EMPTY_FILTER,
   FilterSheet,
   SortSheet,
 } from './components/FilterSortSheets';
+import { HospitalChecklistView } from './components/HospitalChecklistView';
+import { KicksTrackerView } from './components/KicksTrackerView';
+import { NotesView } from './components/NotesView';
 import { OtherTabView, OtherTool } from './components/OtherTabView';
 import { PhotoLightbox } from './components/PhotoLightbox';
 import { PurchaseRow } from './components/PurchaseRow';
@@ -32,7 +49,9 @@ import {
   PurchasesSettingsSection,
   SettingsView,
 } from './components/SettingsView';
+import { TodoChecklistView } from './components/TodoChecklistView';
 import { TodoEditorModal } from './components/TodoEditorModal';
+import { WaterTrackerView } from './components/WaterTrackerView';
 import {
   clearTrashStore,
   createId,
@@ -49,9 +68,12 @@ import {
   deleteTodoItemsBatch,
   deleteTrashEntry,
   deleteWaterEntry,
+  deleteWishItem,
   loadAllData,
+  normalizeMainNavTabs,
   normalizeOtherToolsOrder,
   normalizePressureThreshold,
+  normalizeStartTab,
   replaceAllData,
   saveHospitalItem,
   saveHospitalItemsBatch,
@@ -65,6 +87,7 @@ import {
   saveTrashEntriesBatch,
   saveTrashEntry,
   saveWaterEntry,
+  saveWishItem,
   sortSizeChart,
 } from './db/storage';
 import {
@@ -78,12 +101,14 @@ import {
   MainTab,
   NoteItem,
   PurchaseItem,
+  PurchaseUrgency,
   SortConfig,
   TodoItem,
   TodoListConfig,
   TodoListId,
   TrashEntry,
   WaterEntry,
+  WishItem,
 } from './types';
 import { convertFromRub, convertToRub, formatMoney } from './utils/currency';
 import { getItemPhotos } from './utils/image';
@@ -103,10 +128,11 @@ export default function App() {
   const [pressureEntries, setPressureEntries] = useState<BloodPressureEntry[]>([]);
   const [waterEntries, setWaterEntries] = useState<WaterEntry[]>([]);
   const [kickEntries, setKickEntries] = useState<KickEntry[]>([]);
+  const [wishes, setWishes] = useState<WishItem[]>([]);
   const [trash, setTrash] = useState<TrashEntry[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
-  // Three main tabs: planned, actual, other
+  // Dynamic navigation tabs (default: planned, actual, other)
   const [activeTab, setActiveTab] = useState<MainTab>('planned');
   const [activeOtherTool, setActiveOtherTool] = useState<OtherTool>('hub');
 
@@ -115,10 +141,10 @@ export default function App() {
   const [actualCategoryId, setActualCategoryId] = useState<string | 'all'>('all');
   const [isCategoryDrawerOpen, setIsCategoryDrawerOpen] = useState(false);
 
-  // Sort & filter state (independent for Planned and Actual tabs)
+  // Sort & filter state (independent for Planned and Actual tabs; Planned defaults to Priority)
   const [plannedSort, setPlannedSort] = useState<SortConfig>({
-    field: 'createdAt',
-    direction: 'desc',
+    field: 'priority',
+    direction: 'asc',
   });
   const [actualSort, setActualSort] = useState<SortConfig>({
     field: 'createdAt',
@@ -186,6 +212,7 @@ export default function App() {
         pressureEntries: loadedPressure,
         waterEntries: loadedWater,
         kickEntries: loadedKicks,
+        wishes: loadedWishes,
         trash: loadedTrash,
         settings: loadedSettings,
       }) => {
@@ -196,12 +223,35 @@ export default function App() {
         setPressureEntries(loadedPressure);
         setWaterEntries(loadedWater);
         setKickEntries(loadedKicks);
+        setWishes(loadedWishes);
         setTrash(loadedTrash);
         setSettings(loadedSettings);
+        const initialNavTabs = normalizeMainNavTabs(loadedSettings.mainNavTabs);
+        setActiveTab(normalizeStartTab(loadedSettings.startTab, initialNavTabs));
         setIsLoaded(true);
       }
     );
   }, []);
+
+  const mainNavTabs = useMemo(
+    () => normalizeMainNavTabs(settings.mainNavTabs),
+    [settings.mainNavTabs]
+  );
+
+  useEffect(() => {
+    if (!mainNavTabs.includes(activeTab)) {
+      setActiveTab('other');
+    }
+  }, [mainNavTabs, activeTab]);
+
+  const purchaseViewMode: 'planned' | 'actual' | null =
+    activeTab === 'planned' ||
+    (activeTab === 'other' && activeOtherTool === 'planned')
+      ? 'planned'
+      : activeTab === 'actual' ||
+          (activeTab === 'other' && activeOtherTool === 'actual')
+        ? 'actual'
+        : null;
 
   const categoryMap = useMemo(() => {
     return new Map(settings.categories.map((c) => [c.id, c]));
@@ -273,8 +323,8 @@ export default function App() {
   }, [items]);
 
   const activeTabItems = useMemo(
-    () => (activeTab === 'actual' ? actualItems : plannedItems),
-    [activeTab, actualItems, plannedItems]
+    () => (purchaseViewMode === 'actual' ? actualItems : plannedItems),
+    [purchaseViewMode, actualItems, plannedItems]
   );
 
   const filterAvailableSizes = useMemo(() => {
@@ -338,37 +388,37 @@ export default function App() {
   }, [actualCategoryId, plannedCategoryId, settings.categories]);
 
   const selectedCategoryId =
-    activeTab === 'planned' ? plannedCategoryId : actualCategoryId;
+    purchaseViewMode === 'planned' ? plannedCategoryId : actualCategoryId;
 
   const setSelectedCategoryId = (id: string | 'all') => {
-    if (activeTab === 'planned') {
+    if (purchaseViewMode === 'planned') {
       setPlannedCategoryId(id);
-    } else if (activeTab === 'actual') {
+    } else if (purchaseViewMode === 'actual') {
       setActualCategoryId(id);
     }
   };
 
-  const sort = activeTab === 'actual' ? actualSort : plannedSort;
+  const sort = purchaseViewMode === 'actual' ? actualSort : plannedSort;
   const setSort = (next: SortConfig) => {
-    if (activeTab === 'actual') {
+    if (purchaseViewMode === 'actual') {
       setActualSort(next);
-    } else if (activeTab === 'planned') {
+    } else if (purchaseViewMode === 'planned') {
       setPlannedSort(next);
     }
   };
 
-  const filter = activeTab === 'actual' ? actualFilter : plannedFilter;
+  const filter = purchaseViewMode === 'actual' ? actualFilter : plannedFilter;
   const setFilter = (next: FilterState) => {
-    if (activeTab === 'actual') {
+    if (purchaseViewMode === 'actual') {
       setActualFilter(next);
-    } else if (activeTab === 'planned') {
+    } else if (purchaseViewMode === 'planned') {
       setPlannedFilter(next);
     }
   };
 
   const visibleItems = useMemo(() => {
-    if (activeTab === 'other') return [];
-    const base = activeTab === 'planned' ? plannedItems : actualItems;
+    if (!purchaseViewMode) return [];
+    const base = purchaseViewMode === 'planned' ? plannedItems : actualItems;
 
     const minPrice = filter.minPriceRub.trim()
       ? Number(filter.minPriceRub.replace(',', '.'))
@@ -463,6 +513,14 @@ export default function App() {
 
       if (filter.minRating !== null) {
         if (item.rating === undefined || item.rating < filter.minRating) return false;
+      }
+
+      if (
+        purchaseViewMode === 'planned' &&
+        (filter.urgencies?.length || 0) > 0 &&
+        (!item.urgency || !filter.urgencies!.includes(item.urgency))
+      ) {
+        return false;
       }
 
       return true;
@@ -563,13 +621,25 @@ export default function App() {
               (b.attachments && b.attachments.length > 0 ? 1 : 0)) *
             dir
           );
+        case 'priority': {
+          const rank = (u?: PurchaseUrgency): number =>
+            u === 'soon' ? 0 : u === 'upcoming' ? 1 : u === 'later' ? 2 : 3;
+          const ra = rank(a.urgency);
+          const rb = rank(b.urgency);
+          if (ra !== rb) {
+            if (ra === 3) return 1;
+            if (rb === 3) return -1;
+            return (ra - rb) * dir;
+          }
+          return b.createdAt - a.createdAt;
+        }
         case 'createdAt':
         default:
           return (a.createdAt - b.createdAt) * dir;
       }
     });
   }, [
-    activeTab,
+    purchaseViewMode,
     plannedItems,
     actualItems,
     selectedCategoryId,
@@ -741,6 +811,7 @@ export default function App() {
       pressure: importedPressure,
       water: importedWater,
       kicks: importedKicks,
+      wishes: importedWishes,
       trash: importedTrash,
     } = payload;
 
@@ -751,6 +822,7 @@ export default function App() {
     const hasPressure = Array.isArray(importedPressure);
     const hasWater = Array.isArray(importedWater);
     const hasKicks = Array.isArray(importedKicks);
+    const hasWishes = Array.isArray(importedWishes);
     const hasTrash = Array.isArray(importedTrash);
 
     if (importMode === 'replace') {
@@ -818,6 +890,28 @@ export default function App() {
         otherToolsOrder: Array.isArray(importedSettings.otherToolsOrder)
           ? normalizeOtherToolsOrder(importedSettings.otherToolsOrder)
           : settings.otherToolsOrder,
+        mainNavTabs: Array.isArray(importedSettings.mainNavTabs)
+          ? normalizeMainNavTabs(importedSettings.mainNavTabs)
+          : settings.mainNavTabs,
+        startTab: importedSettings.startTab
+          ? normalizeStartTab(
+              importedSettings.startTab,
+              Array.isArray(importedSettings.mainNavTabs)
+                ? normalizeMainNavTabs(importedSettings.mainNavTabs)
+                : normalizeMainNavTabs(settings.mainNavTabs)
+            )
+          : settings.startTab,
+        ...(hasKicks
+          ? {
+              kicksSortDirection:
+                importedSettings.kicksSortDirection === 'asc' ? 'asc' : 'desc',
+              collapsedKickDays:
+                importedSettings.collapsedKickDays &&
+                typeof importedSettings.collapsedKickDays === 'object'
+                  ? importedSettings.collapsedKickDays
+                  : {},
+            }
+          : {}),
         ...(hasPressure
           ? (() => {
               const norm = normalizePressureThreshold(
@@ -840,7 +934,8 @@ export default function App() {
         hasNotes ? importedNotes : undefined,
         hasPressure ? importedPressure : undefined,
         hasWater ? importedWater : undefined,
-        hasKicks ? importedKicks : undefined
+        hasKicks ? importedKicks : undefined,
+        hasWishes ? importedWishes : undefined
       );
       if (hasPurchases && importedItems) setItems(importedItems);
       setSettings(normalizedSettings);
@@ -864,6 +959,9 @@ export default function App() {
       }
       if (hasKicks && importedKicks) {
         setKickEntries([...importedKicks].sort((a, b) => b.measuredAt - a.measuredAt));
+      }
+      if (hasWishes && importedWishes) {
+        setWishes([...importedWishes].sort((a, b) => b.createdAt - a.createdAt));
       }
       if (hasTrash && importedTrash) {
         setTrash([...importedTrash].sort((a, b) => b.deletedAt - a.deletedAt));
@@ -921,6 +1019,14 @@ export default function App() {
           ...importedKicks.filter((k) => !existingKickIds.has(k.id)),
         ].sort((a, b) => b.measuredAt - a.measuredAt)
       : kickEntries;
+
+    const existingWishIds = new Set(wishes.map((w) => w.id));
+    const mergedWishes = hasWishes && importedWishes
+      ? [
+          ...wishes,
+          ...importedWishes.filter((w) => !existingWishIds.has(w.id)),
+        ].sort((a, b) => b.createdAt - a.createdAt)
+      : wishes;
 
     const existingTrashIds = new Set(trash.map((tr) => tr.id));
     const mergedTrash = hasTrash && importedTrash
@@ -1039,6 +1145,10 @@ export default function App() {
         ...(importedSettings.collapsedTodoSections || {}),
         ...(settings.collapsedTodoSections || {}),
       },
+      collapsedKickDays: {
+        ...(importedSettings.collapsedKickDays || {}),
+        ...(settings.collapsedKickDays || {}),
+      },
     };
 
     await replaceAllData(
@@ -1050,7 +1160,8 @@ export default function App() {
       hasNotes ? mergedNotes : undefined,
       hasPressure ? mergedPressure : undefined,
       hasWater ? mergedWater : undefined,
-      hasKicks ? mergedKicks : undefined
+      hasKicks ? mergedKicks : undefined,
+      hasWishes ? mergedWishes : undefined
     );
     setItems(mergedItems);
     setTodos(mergedTodos);
@@ -1059,6 +1170,7 @@ export default function App() {
     setPressureEntries(mergedPressure);
     setWaterEntries(mergedWater);
     setKickEntries(mergedKicks);
+    setWishes(mergedWishes);
     setTrash(mergedTrash);
     setSettings(mergedSettings);
   };
@@ -1727,6 +1839,47 @@ export default function App() {
     }
   };
 
+  // App wishes handlers
+  const handleSaveWish = async (
+    draft: Omit<WishItem, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextWish: WishItem = {
+      id: draft.id || createId('wish'),
+      text: draft.text,
+      done: draft.done || undefined,
+      createdAt: draft.createdAt || now,
+      updatedAt: now,
+    };
+    await saveWishItem(nextWish);
+    setWishes((prev) => {
+      const exists = prev.some((w) => w.id === nextWish.id);
+      const updated = exists
+        ? prev.map((w) => (w.id === nextWish.id ? nextWish : w))
+        : [nextWish, ...prev];
+      return [...updated].sort((a, b) => b.createdAt - a.createdAt);
+    });
+  };
+
+  const handleDeleteWish = async (id: string) => {
+    const target = wishes.find((w) => w.id === id);
+    await deleteWishItem(id);
+    setWishes((prev) => prev.filter((w) => w.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'wish',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
   // Trash restore & delete handlers
   const handleRestoreTrash = async (entryId: string) => {
     const entry = trash.find((e) => e.id === entryId);
@@ -1844,6 +1997,15 @@ export default function App() {
       await saveKickEntry(restored);
       setKickEntries((prev) =>
         [restored, ...prev].sort((a, b) => b.measuredAt - a.measuredAt)
+      );
+    } else if (entry.kind === 'wish') {
+      const exists = wishes.some((w) => w.id === entry.item.id);
+      const restored: WishItem = exists
+        ? { ...entry.item, id: createId('wish') }
+        : entry.item;
+      await saveWishItem(restored);
+      setWishes((prev) =>
+        [restored, ...prev].sort((a, b) => b.createdAt - a.createdAt)
       );
     }
 
@@ -2030,14 +2192,28 @@ export default function App() {
     return nextPurchase;
   };
 
+  const handleChangeKicksSortDirection = async (dir: 'desc' | 'asc') => {
+    await handleSaveSettings({
+      ...settings,
+      kicksSortDirection: dir,
+    });
+  };
+
+  const handleChangeCollapsedKickDays = async (next: Record<string, boolean>) => {
+    await handleSaveSettings({
+      ...settings,
+      collapsedKickDays: next,
+    });
+  };
+
   const activeCategoryObj =
-    activeTab !== 'other' && selectedCategoryId !== 'all'
+    purchaseViewMode !== null && selectedCategoryId !== 'all'
       ? categoryMap.get(selectedCategoryId)
       : undefined;
 
   const activeFilterCount = countActiveFilters(
     filter,
-    activeTab !== 'other' && selectedCategoryId !== 'all',
+    purchaseViewMode !== null && selectedCategoryId !== 'all',
     true
   );
 
@@ -2045,7 +2221,55 @@ export default function App() {
     ? items.find((i) => i.id === lightboxItemId) ?? null
     : null;
 
-  const isSortActive = sort.field !== 'createdAt' || sort.direction !== 'desc';
+  const isSortActive =
+    purchaseViewMode === 'planned'
+      ? sort.field !== 'priority' || sort.direction !== 'asc'
+      : sort.field !== 'createdAt' || sort.direction !== 'desc';
+
+  const TAB_META: Record<
+    MainTab,
+    { label: string; Icon: React.ComponentType<{ className?: string }> }
+  > = {
+    planned: { label: 'Планируемые', Icon: Sparkles },
+    actual: { label: 'Фактические', Icon: ShoppingBag },
+    other: { label: 'Другое', Icon: LayoutGrid },
+    todos: { label: 'Список дел', Icon: ListTodo },
+    deadlines: { label: 'Дедлайны', Icon: CalendarClock },
+    hospital: { label: 'В роддом', Icon: Baby },
+    notes: { label: 'Заметки', Icon: StickyNote },
+    wishes: { label: 'Пожелания', Icon: Lightbulb },
+    pressure: { label: 'Давление', Icon: HeartPulse },
+    water: { label: 'Вода', Icon: Droplets },
+    kicks: { label: 'Толчки', Icon: Footprints },
+    compare: { label: 'Сравнить', Icon: Scale },
+  };
+
+  const headerTitle =
+    purchaseViewMode !== null
+      ? activeCategoryObj
+        ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
+        : purchaseViewMode === 'planned'
+          ? 'Планируемые'
+          : 'Фактические'
+      : activeTab === 'other'
+        ? activeOtherTool === 'hub'
+          ? 'Другое'
+          : TAB_META[activeOtherTool]?.label || 'Другое'
+        : TAB_META[activeTab]?.label || 'Другое';
+
+  const mobileNavGridClass =
+    mainNavTabs.length <= 2
+      ? 'grid grid-cols-2'
+      : mainNavTabs.length === 3
+        ? 'grid grid-cols-3'
+        : mainNavTabs.length === 4
+          ? 'grid grid-cols-4'
+          : 'flex items-stretch overflow-x-auto';
+
+  const showHeaderSettingsButton =
+    purchaseViewMode !== null ||
+    activeTab !== 'other' ||
+    activeOtherTool === 'hub';
 
   const pendingDeleteCategory = pendingDeleteItem
     ? categoryMap.get(pendingDeleteItem.categoryId)
@@ -2058,7 +2282,20 @@ export default function App() {
         <div className="max-w-6xl mx-auto h-full px-3 sm:px-6 flex items-center justify-between gap-2">
           {/* Left slot */}
           <div className="flex items-center gap-1.5 min-w-0 flex-1">
-            {activeTab !== 'other' && (
+            {activeTab === 'other' &&
+              (activeOtherTool === 'wishes' ||
+                activeOtherTool === 'planned' ||
+                activeOtherTool === 'actual') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveOtherTool('hub')}
+                  className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center rounded-xl text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 active:scale-95 transition-transform shrink-0"
+                  aria-label="Назад"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              )}
+            {purchaseViewMode !== null && (
               <button
                 type="button"
                 onClick={() => setIsCategoryDrawerOpen(true)}
@@ -2069,74 +2306,38 @@ export default function App() {
               </button>
             )}
             <h1 className="font-display text-base sm:text-lg font-semibold tracking-tight truncate">
-              {activeTab === 'other'
-                ? activeOtherTool === 'todos'
-                  ? 'Список дел'
-                  : activeOtherTool === 'deadlines'
-                    ? 'Дедлайны'
-                    : activeOtherTool === 'hospital'
-                      ? 'В роддом'
-                      : activeOtherTool === 'notes'
-                        ? 'Заметки'
-                        : activeOtherTool === 'pressure'
-                          ? 'Давление'
-                          : activeOtherTool === 'water'
-                            ? 'Вода'
-                            : activeOtherTool === 'kicks'
-                              ? 'Толчки'
-                              : activeOtherTool === 'compare'
-                                ? 'Сравнить'
-                                : 'Другое'
-                : activeCategoryObj
-                  ? `${activeCategoryObj.emoji} ${activeCategoryObj.name}`
-                  : activeTab === 'planned'
-                    ? 'Планируемые'
-                    : 'Фактические'}
+              {headerTitle}
             </h1>
           </div>
 
-          {/* Desktop Navigation Tabs (no counters) */}
-          <nav className="hidden md:flex items-center gap-1 p-1 bg-[#B8AEE3]/25 rounded-xl shrink-0">
-            <button
-              type="button"
-              onClick={() => setActiveTab('planned')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === 'planned'
-                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
-                  : 'text-[#5D6182] hover:text-[#232642]'
-              }`}
-            >
-              Планируемые
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('actual')}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === 'actual'
-                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
-                  : 'text-[#5D6182] hover:text-[#232642]'
-              }`}
-            >
-              Фактические
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (activeTab === 'other') setActiveOtherTool('hub');
-                setActiveTab('other');
-              }}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === 'other'
-                  ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
-                  : 'text-[#5D6182] hover:text-[#232642]'
-              }`}
-            >
-              Другое
-            </button>
+          {/* Desktop Navigation Tabs (customizable order & placement) */}
+          <nav className="hidden md:flex items-center gap-1 p-1 bg-[#B8AEE3]/25 rounded-xl shrink-0 max-w-[62vw] overflow-x-auto">
+            {mainNavTabs.map((tab) => {
+              const meta = TAB_META[tab];
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    if (tab === 'other' && activeTab === 'other') {
+                      setActiveOtherTool('hub');
+                    }
+                    setActiveTab(tab);
+                  }}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    activeTab === tab
+                      ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
+                      : 'text-[#5D6182] hover:text-[#232642]'
+                  }`}
+                >
+                  {meta.label}
+                </button>
+              );
+            })}
           </nav>
 
-          {/* Right slot: Purchases gear on Planned/Actual, Other gear on Другое hub (Hospital has its own gear) */}
-          {(activeTab !== 'other' || activeOtherTool === 'hub') && (
+          {/* Right slot: Settings gear */}
+          {showHeaderSettingsButton && (
             <div className="flex items-center gap-1 shrink-0">
               <div className="hidden sm:block">
                 <PWAInstallButton compact />
@@ -2144,12 +2345,12 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => {
-                  if (activeTab === 'other') {
-                    setSettingsMode('other');
-                    setOtherSettingsSection('sections');
-                  } else {
+                  if (purchaseViewMode !== null) {
                     setSettingsMode('purchases');
                     setPurchasesSettingsSection('categories');
+                  } else {
+                    setSettingsMode('other');
+                    setOtherSettingsSection('sections');
                   }
                   setIsSettingsOpen(true);
                 }}
@@ -2165,93 +2366,14 @@ export default function App() {
 
       {/* Main Content Area */}
       <main className="flex-1 w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3 pb-24 md:pb-12">
-        {activeTab === 'other' ? (
-          <OtherTabView
-            activeTool={activeOtherTool}
-            onSelectTool={setActiveOtherTool}
-            hiddenTools={settings.hiddenOtherTools || []}
-            toolsOrder={settings.otherToolsOrder}
-            onOpenOtherSettings={() => {
-              setSettingsMode('other');
-              setOtherSettingsSection('sections');
-              setIsSettingsOpen(true);
-            }}
-            items={items}
-            categories={settings.categories}
-            currencies={settings.currencies}
-            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
-            todos={todos}
-            todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
-            todoSections={settings.todoSections ?? { short: [], long: [] }}
-            collapsedTodoSections={settings.collapsedTodoSections ?? {}}
-            showCompletedTodos={settings.showCompletedTodos}
-            showArchivedTodos={Boolean(settings.showArchivedTodos)}
-            todoStrikethroughDone={settings.todoStrikethroughDone ?? true}
-            onChangeCollapsedTodoSections={handleChangeCollapsedTodoSections}
-            onToggleShowCompleted={handleToggleShowCompletedTodos}
-            onToggleShowArchivedTodos={handleToggleShowArchivedTodos}
-            onToggleTodoStrikethroughDone={handleToggleTodoStrikethroughDone}
-            onUpdateTodoLists={handleUpdateTodoLists}
-            onDeleteTodoList={handleDeleteTodoList}
-            onSaveTodo={handleSaveTodo}
-            onToggleTodo={handleToggleTodo}
-            onToggleArchiveTodo={handleToggleArchiveTodo}
-            onDeleteTodo={handleDeleteTodo}
-            onAddTodoList={handleAddTodoList}
-            onAddTodoSection={handleAddTodoSection}
-            onRenameTodoSection={handleRenameTodoSection}
-            onDeleteTodoSection={handleDeleteTodoSection}
-            hospitalItems={hospitalItems}
-            hospitalLists={
-              settings.hospitalLists?.length ? settings.hospitalLists : DEFAULT_HOSPITAL_LISTS
-            }
-            hospitalSections={
-              settings.hospitalSections ?? {
-                russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
-                thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
-              }
-            }
-            collapsedHospitalSections={settings.collapsedHospitalSections ?? {}}
-            hospitalStrikethroughPacked={settings.hospitalStrikethroughPacked ?? true}
-            onChangeCollapsedHospitalSections={handleChangeCollapsedHospitalSections}
-            onToggleHospitalStrikethroughPacked={handleToggleHospitalStrikethrough}
-            onUpdateHospitalLists={handleUpdateHospitalLists}
-            onDeleteHospitalList={handleDeleteHospitalList}
-            onToggleHospitalPacked={handleToggleHospitalPacked}
-            onSaveHospitalItem={handleSaveHospitalItem}
-            onDeleteHospitalItem={handleDeleteHospitalItem}
-            onCopyHospitalToPlanned={handleCopyHospitalToPlanned}
-            onAddHospitalList={handleAddHospitalList}
-            onAddHospitalSection={handleAddHospitalSection}
-            onRenameHospitalSection={handleRenameHospitalSection}
-            onDeleteHospitalSection={handleDeleteHospitalSection}
-            notes={notes}
-            onSaveNote={handleSaveNote}
-            onDeleteNote={handleDeleteNote}
-            pressureEntries={pressureEntries}
-            pressureThresholdSys={settings.pressureThresholdSys ?? 140}
-            pressureThresholdDia={settings.pressureThresholdDia ?? 90}
-            onUpdatePressureThreshold={handleUpdatePressureThreshold}
-            onSavePressureEntry={handleSavePressureEntry}
-            onDeletePressureEntry={handleDeletePressureEntry}
-            waterEntries={waterEntries}
-            onSaveWaterEntry={handleSaveWaterEntry}
-            onDeleteWaterEntry={handleDeleteWaterEntry}
-            kickEntries={kickEntries}
-            onSaveKickEntry={handleSaveKickEntry}
-            onDeleteKickEntry={handleDeleteKickEntry}
-            onPreviewPurchasePhoto={(photos, title, photoTitles) =>
-              setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
-            }
-          />
-        ) : (
+        {purchaseViewMode !== null ? (
           <div className="lg:flex lg:items-stretch lg:rounded-2xl lg:border lg:border-[#B8AEE3]/40 lg:bg-[#FEFDF9] lg:overflow-hidden lg:min-h-[calc(100dvh-140px)]">
             {/* Left Category Panel for both Planned and Actual Purchases */}
             <CategoryDrawer
               isOpen={isCategoryDrawerOpen}
               selectedCategoryId={selectedCategoryId}
               categories={settings.categories}
-              items={activeTab === 'planned' ? plannedItems : actualItems}
+              items={purchaseViewMode === 'planned' ? plannedItems : actualItems}
               currencies={settings.currencies}
               onSelectCategory={setSelectedCategoryId}
               onClose={() => setIsCategoryDrawerOpen(false)}
@@ -2354,10 +2476,10 @@ export default function App() {
                 <div className="rounded-2xl border border-[#B8AEE3]/40 bg-[#FEFDF9] px-6 py-12 text-center space-y-3">
                   <div
                     className={`w-12 h-12 mx-auto rounded-2xl flex items-center justify-center text-[#838BCC] ${
-                      activeTab === 'planned' ? 'bg-[#FADCFE]/55' : 'bg-[#B8AEE3]/30'
+                      purchaseViewMode === 'planned' ? 'bg-[#FADCFE]/55' : 'bg-[#B8AEE3]/30'
                     }`}
                   >
-                    {activeTab === 'planned' ? (
+                    {purchaseViewMode === 'planned' ? (
                       <Sparkles className="w-6 h-6" />
                     ) : (
                       <ShoppingBag className="w-6 h-6" />
@@ -2369,7 +2491,7 @@ export default function App() {
                         ? 'Ничего не найдено'
                         : activeCategoryObj
                           ? `В категории «${activeCategoryObj.name}» пока пусто`
-                          : activeTab === 'planned'
+                          : purchaseViewMode === 'planned'
                             ? 'Список планируемых покупок пуст'
                             : 'Фактических покупок пока нет'}
                     </p>
@@ -2422,10 +2544,10 @@ export default function App() {
                         setViewingNoteItem(selected);
                       }}
                       onMoveToActual={
-                        activeTab === 'planned' ? handleMoveToActual : undefined
+                        purchaseViewMode === 'planned' ? handleMoveToActual : undefined
                       }
                       onToggleArchive={
-                        activeTab === 'actual' ? handleToggleArchivePurchase : undefined
+                        purchaseViewMode === 'actual' ? handleToggleArchivePurchase : undefined
                       }
                       onRequestDelete={setPendingDeleteItem}
                     />
@@ -2434,6 +2556,218 @@ export default function App() {
               )}
             </div>
           </div>
+        ) : activeTab === 'other' ? (
+          <OtherTabView
+            activeTool={activeOtherTool}
+            onSelectTool={setActiveOtherTool}
+            mainNavTabs={mainNavTabs}
+            hiddenTools={settings.hiddenOtherTools || []}
+            toolsOrder={settings.otherToolsOrder}
+            onOpenOtherSettings={() => {
+              setSettingsMode('other');
+              setOtherSettingsSection('sections');
+              setIsSettingsOpen(true);
+            }}
+            items={items}
+            onOpenPurchaseEditor={(purchase) => {
+              setEditingItem(purchase);
+              setIsPurchaseSheetOpen(true);
+            }}
+            categories={settings.categories}
+            currencies={settings.currencies}
+            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+            todos={todos}
+            todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
+            todoSections={settings.todoSections ?? { short: [], long: [] }}
+            collapsedTodoSections={settings.collapsedTodoSections ?? {}}
+            showCompletedTodos={settings.showCompletedTodos}
+            showArchivedTodos={Boolean(settings.showArchivedTodos)}
+            todoStrikethroughDone={settings.todoStrikethroughDone ?? true}
+            onChangeCollapsedTodoSections={handleChangeCollapsedTodoSections}
+            onToggleShowCompleted={handleToggleShowCompletedTodos}
+            onToggleShowArchivedTodos={handleToggleShowArchivedTodos}
+            onToggleTodoStrikethroughDone={handleToggleTodoStrikethroughDone}
+            onUpdateTodoLists={handleUpdateTodoLists}
+            onDeleteTodoList={handleDeleteTodoList}
+            onSaveTodo={handleSaveTodo}
+            onToggleTodo={handleToggleTodo}
+            onToggleArchiveTodo={handleToggleArchiveTodo}
+            onDeleteTodo={handleDeleteTodo}
+            onAddTodoList={handleAddTodoList}
+            onAddTodoSection={handleAddTodoSection}
+            onRenameTodoSection={handleRenameTodoSection}
+            onDeleteTodoSection={handleDeleteTodoSection}
+            hospitalItems={hospitalItems}
+            hospitalLists={
+              settings.hospitalLists?.length ? settings.hospitalLists : DEFAULT_HOSPITAL_LISTS
+            }
+            hospitalSections={
+              settings.hospitalSections ?? {
+                russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+                thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+              }
+            }
+            collapsedHospitalSections={settings.collapsedHospitalSections ?? {}}
+            hospitalStrikethroughPacked={settings.hospitalStrikethroughPacked ?? true}
+            onChangeCollapsedHospitalSections={handleChangeCollapsedHospitalSections}
+            onToggleHospitalStrikethroughPacked={handleToggleHospitalStrikethrough}
+            onUpdateHospitalLists={handleUpdateHospitalLists}
+            onDeleteHospitalList={handleDeleteHospitalList}
+            onToggleHospitalPacked={handleToggleHospitalPacked}
+            onSaveHospitalItem={handleSaveHospitalItem}
+            onDeleteHospitalItem={handleDeleteHospitalItem}
+            onCopyHospitalToPlanned={handleCopyHospitalToPlanned}
+            onAddHospitalList={handleAddHospitalList}
+            onAddHospitalSection={handleAddHospitalSection}
+            onRenameHospitalSection={handleRenameHospitalSection}
+            onDeleteHospitalSection={handleDeleteHospitalSection}
+            notes={notes}
+            onSaveNote={handleSaveNote}
+            onDeleteNote={handleDeleteNote}
+            pressureEntries={pressureEntries}
+            pressureThresholdSys={settings.pressureThresholdSys ?? 140}
+            pressureThresholdDia={settings.pressureThresholdDia ?? 90}
+            onUpdatePressureThreshold={handleUpdatePressureThreshold}
+            onSavePressureEntry={handleSavePressureEntry}
+            onDeletePressureEntry={handleDeletePressureEntry}
+            waterEntries={waterEntries}
+            onSaveWaterEntry={handleSaveWaterEntry}
+            onDeleteWaterEntry={handleDeleteWaterEntry}
+            kickEntries={kickEntries}
+            kicksSortDirection={settings.kicksSortDirection ?? 'desc'}
+            collapsedKickDays={settings.collapsedKickDays ?? {}}
+            onChangeKicksSortDirection={handleChangeKicksSortDirection}
+            onChangeCollapsedKickDays={handleChangeCollapsedKickDays}
+            onSaveKickEntry={handleSaveKickEntry}
+            onDeleteKickEntry={handleDeleteKickEntry}
+            wishes={wishes}
+            onSaveWish={handleSaveWish}
+            onDeleteWish={handleDeleteWish}
+            onPreviewPurchasePhoto={(photos, title, photoTitles) =>
+              setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
+            }
+          />
+        ) : activeTab === 'todos' ? (
+          <TodoChecklistView
+            todos={todos}
+            todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
+            todoSections={settings.todoSections ?? { short: [], long: [] }}
+            collapsedSections={settings.collapsedTodoSections ?? {}}
+            showCompleted={settings.showCompletedTodos}
+            showArchived={Boolean(settings.showArchivedTodos)}
+            strikethroughDone={settings.todoStrikethroughDone ?? true}
+            currencies={settings.currencies}
+            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+            onChangeCollapsedSections={handleChangeCollapsedTodoSections}
+            onToggleShowCompleted={handleToggleShowCompletedTodos}
+            onToggleShowArchived={handleToggleShowArchivedTodos}
+            onToggleStrikethroughDone={handleToggleTodoStrikethroughDone}
+            onUpdateLists={handleUpdateTodoLists}
+            onDeleteList={handleDeleteTodoList}
+            onToggleTodo={handleToggleTodo}
+            onToggleArchiveTodo={handleToggleArchiveTodo}
+            onSaveTodo={handleSaveTodo}
+            onDeleteTodo={handleDeleteTodo}
+            onAddList={handleAddTodoList}
+            onAddSection={handleAddTodoSection}
+            onRenameSection={handleRenameTodoSection}
+            onDeleteSection={handleDeleteTodoSection}
+          />
+        ) : activeTab === 'deadlines' ? (
+          <DeadlinesView
+            todos={todos}
+            todoLists={settings.todoLists?.length ? settings.todoLists : DEFAULT_TODO_LISTS}
+            todoSections={settings.todoSections ?? { short: [], long: [] }}
+            strikethroughDone={settings.todoStrikethroughDone ?? true}
+            currencies={settings.currencies}
+            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+            onToggleTodo={handleToggleTodo}
+            onToggleArchiveTodo={handleToggleArchiveTodo}
+            onSaveTodo={handleSaveTodo}
+            onDeleteTodo={handleDeleteTodo}
+            onAddSection={handleAddTodoSection}
+          />
+        ) : activeTab === 'hospital' ? (
+          <HospitalChecklistView
+            items={hospitalItems}
+            hospitalLists={
+              settings.hospitalLists?.length ? settings.hospitalLists : DEFAULT_HOSPITAL_LISTS
+            }
+            hospitalSections={
+              settings.hospitalSections ?? {
+                russia: DEFAULT_SETTINGS.hospitalSections?.russia || [],
+                thailand: DEFAULT_SETTINGS.hospitalSections?.thailand || [],
+              }
+            }
+            collapsedSections={settings.collapsedHospitalSections ?? {}}
+            strikethroughPacked={settings.hospitalStrikethroughPacked ?? true}
+            purchaseItems={items}
+            purchaseCategories={settings.categories}
+            purchaseCurrencies={settings.currencies}
+            secondaryCurrencyForRub={settings.secondaryCurrencyForRub}
+            onChangeCollapsedSections={handleChangeCollapsedHospitalSections}
+            onToggleStrikethroughPacked={handleToggleHospitalStrikethrough}
+            onUpdateLists={handleUpdateHospitalLists}
+            onDeleteList={handleDeleteHospitalList}
+            onTogglePacked={handleToggleHospitalPacked}
+            onSaveItem={handleSaveHospitalItem}
+            onDeleteItem={handleDeleteHospitalItem}
+            onCopyToPlanned={handleCopyHospitalToPlanned}
+            onAddList={handleAddHospitalList}
+            onAddSection={handleAddHospitalSection}
+            onRenameSection={handleRenameHospitalSection}
+            onDeleteSection={handleDeleteHospitalSection}
+            onPreviewPurchasePhoto={(photos, title, photoTitles) =>
+              setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
+            }
+            onOpenPurchaseEditor={(purchase) => {
+              setEditingItem(purchase);
+              setIsPurchaseSheetOpen(true);
+            }}
+          />
+        ) : activeTab === 'notes' ? (
+          <NotesView
+            notes={notes}
+            onSaveNote={handleSaveNote}
+            onDeleteNote={handleDeleteNote}
+          />
+        ) : activeTab === 'wishes' ? (
+          <AppWishesView
+            wishes={wishes}
+            onSaveWish={handleSaveWish}
+            onDeleteWish={handleDeleteWish}
+          />
+        ) : activeTab === 'pressure' ? (
+          <BloodPressureView
+            entries={pressureEntries}
+            thresholdSys={settings.pressureThresholdSys ?? 140}
+            thresholdDia={settings.pressureThresholdDia ?? 90}
+            onUpdateThreshold={handleUpdatePressureThreshold}
+            onSaveEntry={handleSavePressureEntry}
+            onDeleteEntry={handleDeletePressureEntry}
+          />
+        ) : activeTab === 'water' ? (
+          <WaterTrackerView
+            entries={waterEntries}
+            onSaveEntry={handleSaveWaterEntry}
+            onDeleteEntry={handleDeleteWaterEntry}
+          />
+        ) : activeTab === 'kicks' ? (
+          <KicksTrackerView
+            entries={kickEntries}
+            sortDirection={settings.kicksSortDirection ?? 'desc'}
+            collapsedDays={settings.collapsedKickDays ?? {}}
+            onChangeSortDirection={handleChangeKicksSortDirection}
+            onChangeCollapsedDays={handleChangeCollapsedKickDays}
+            onSaveEntry={handleSaveKickEntry}
+            onDeleteEntry={handleDeleteKickEntry}
+          />
+        ) : (
+          <CompareView
+            items={items}
+            categories={settings.categories}
+            currencies={settings.currencies}
+          />
         )}
       </main>
 
@@ -2547,8 +2881,8 @@ export default function App() {
           </div>
         )}
 
-      {/* Mobile Floating Add CTA in Thumb Zone (only on purchases tabs) */}
-      {activeTab !== 'other' && (
+      {/* Mobile Floating Add CTA in Thumb Zone (only on purchases views) */}
+      {purchaseViewMode !== null && (
         <button
           type="button"
           onClick={() => {
@@ -2562,50 +2896,32 @@ export default function App() {
         </button>
       )}
 
-      {/* Mobile Bottom Tab Bar (NO counters, 3 tabs: Планируемые, Фактические, Другое) */}
+      {/* Mobile Bottom Tab Bar (customizable order & sections) */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FEFDF9]/95 backdrop-blur-md border-t border-[#B8AEE3]/35">
-        <div className="grid grid-cols-3 h-14">
-          <button
-            type="button"
-            onClick={() => setActiveTab('planned')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-              activeTab === 'planned' ? 'text-[#838BCC]' : 'text-[#5D6182]'
-            }`}
-          >
-            <Sparkles className="w-5 h-5" />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Планируемые
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('actual')}
-            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-              activeTab === 'actual' ? 'text-[#838BCC]' : 'text-[#5D6182]'
-            }`}
-          >
-            <ShoppingBag className="w-5 h-5" />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Фактические
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              if (activeTab === 'other') setActiveOtherTool('hub');
-              setActiveTab('other');
-            }}
-            className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
-              activeTab === 'other' ? 'text-[#838BCC]' : 'text-[#5D6182]'
-            }`}
-          >
-            <LayoutGrid className="w-5 h-5" />
-            <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
-              Другое
-            </span>
-          </button>
+        <div className={`${mobileNavGridClass} h-14`}>
+          {mainNavTabs.map((tab) => {
+            const { label, Icon } = TAB_META[tab];
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => {
+                  if (tab === 'other' && activeTab === 'other') {
+                    setActiveOtherTool('hub');
+                  }
+                  setActiveTab(tab);
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  mainNavTabs.length >= 5 ? 'min-w-[82px] flex-1 shrink-0 px-2' : 'min-w-0 px-1'
+                } ${activeTab === tab ? 'text-[#838BCC]' : 'text-[#5D6182]'}`}
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap truncate max-w-full">
+                  {label}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </nav>
 
@@ -2659,7 +2975,7 @@ export default function App() {
         isOpen={isPurchaseSheetOpen}
         initialItem={editingItem}
         allItems={items}
-        defaultStatus={activeTab === 'actual' ? 'actual' : 'planned'}
+        defaultStatus={purchaseViewMode === 'actual' ? 'actual' : 'planned'}
         defaultCategoryId={
           selectedCategoryId !== 'all'
             ? selectedCategoryId
@@ -2707,7 +3023,8 @@ export default function App() {
         availablePurposes={filterAvailablePurposes}
         availableBrands={filterAvailableBrands}
         availableStores={filterAvailableStores}
-        hideCategoryFilter={activeTab !== 'other' && selectedCategoryId !== 'all'}
+        hideCategoryFilter={purchaseViewMode !== null && selectedCategoryId !== 'all'}
+        showUrgencyFilter={purchaseViewMode === 'planned'}
         onChange={setFilter}
         onClose={() => setIsFilterOpen(false)}
       />
@@ -2801,7 +3118,7 @@ export default function App() {
       <SettingsView
         isOpen={isSettingsOpen}
         mode={settingsMode}
-        activePurchaseTab={activeTab === 'actual' ? 'actual' : 'planned'}
+        activePurchaseTab={purchaseViewMode === 'actual' ? 'actual' : 'planned'}
         initialPurchasesSection={purchasesSettingsSection}
         initialOtherSection={otherSettingsSection}
         settings={settings}
@@ -2812,6 +3129,7 @@ export default function App() {
         pressureEntries={pressureEntries}
         waterEntries={waterEntries}
         kickEntries={kickEntries}
+        wishes={wishes}
         trash={trash}
         onSaveSettings={handleSaveSettings}
         onImportBackup={handleImportBackup}

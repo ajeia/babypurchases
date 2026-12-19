@@ -22,7 +22,7 @@ interface CompareViewProps {
   items: PurchaseItem[];
   categories: Category[];
   currencies: Currency[];
-  onBack: () => void;
+  onBack?: () => void;
   onRegisterBackHandler?: (handler: (() => boolean) | null) => void;
 }
 
@@ -145,20 +145,24 @@ export const CompareView: React.FC<CompareViewProps> = ({
     <div className="space-y-3">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            if (showResult) {
-              setShowResult(false);
-            } else {
-              onBack();
-            }
-          }}
-          aria-label={showResult ? 'К выбору товаров' : 'Назад'}
-          className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+        {showResult || onBack ? (
+          <button
+            type="button"
+            onClick={() => {
+              if (showResult) {
+                setShowResult(false);
+              } else {
+                onBack?.();
+              }
+            }}
+            aria-label={showResult ? 'К выбору товаров' : 'Назад'}
+            className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </button>
+        ) : (
+          <div className="min-w-[1px]" />
+        )}
 
         {selectedIds.length > 0 && (
           <button
