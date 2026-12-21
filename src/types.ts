@@ -136,6 +136,23 @@ export interface WishItem {
   updatedAt: number;
 }
 
+export type CalendarEventColor = 'iris' | 'ocean' | 'rose' | 'mint';
+export type CalendarRecurrence = 'none' | 'weekly' | 'monthly' | 'yearly';
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD
+  endDate?: string; // optional inclusive YYYY-MM-DD
+  time?: string; // optional HH:MM
+  allDay?: boolean;
+  recurrence?: CalendarRecurrence;
+  color?: CalendarEventColor;
+  note?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export type HospitalCountry = string;
 
 export interface HospitalListConfig {
@@ -211,11 +228,18 @@ export type TrashEntry =
       kind: 'wish';
       deletedAt: number;
       item: WishItem;
+    }
+  | {
+      id: string;
+      kind: 'calendar';
+      deletedAt: number;
+      item: CalendarEvent;
     };
 
 export type OtherToolId =
   | 'todos'
   | 'deadlines'
+  | 'calendar'
   | 'pressure'
   | 'water'
   | 'kicks'

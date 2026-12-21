@@ -1,4 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Малыш</string>
+    <string name="widget_kicks_title">Толчки</string>
+    <string name="widget_kicks_desc">Быстрый счётчик шевелений за сегодня с кнопкой +</string>
+    <string name="widget_kicks_tap_hint">Нажмите + чтобы отметить</string>
+    <string name="widget_kicks_add_cd">Отметить толчок</string>
+    <string name="widget_calendar_label">Календарь</string>
+    <string name="widget_calendar_desc">Текущая дата и ближайшие события из календаря</string>
+    <string name="widget_calendar_subtitle">Ближайшие события</string>
+    <string name="widget_calendar_empty">Событий пока нет — нажмите, чтобы добавить</string>
 </resources>

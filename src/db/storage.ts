@@ -7,6 +7,7 @@ import {
 import {
   AppSettings,
   BloodPressureEntry,
+  CalendarEvent,
   Category,
   Currency,
   HospitalItem,
@@ -26,7 +27,7 @@ import {
 } from '../types';
 
 const DB_NAME = 'baby_purchases_db';
-const DB_VERSION = 8;
+const DB_VERSION = 9;
 const STORE_ITEMS = 'items';
 const STORE_SETTINGS = 'settings';
 const STORE_TODOS = 'todos';
@@ -37,6 +38,7 @@ const STORE_PRESSURE = 'pressure_entries';
 const STORE_WATER = 'water_entries';
 const STORE_KICKS = 'kick_entries';
 const STORE_WISHES = 'app_wishes';
+const STORE_CALENDAR = 'calendar_events';
 const SETTINGS_KEY = 'app_settings';
 const HOSPITAL_SEEDED_KEY = 'hospital_seeded_v1';
 const HOSPITAL_THAILAND_SEEDED_KEY = 'hospital_thailand_seeded_v1';
@@ -99,6 +101,7 @@ export const DEFAULT_TODO_LISTS: TodoListConfig[] = [
 export const DEFAULT_OTHER_TOOLS_ORDER: OtherToolId[] = [
   'todos',
   'deadlines',
+  'calendar',
   'pressure',
   'water',
   'kicks',
@@ -254,6 +257,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORE_WISHES)) {
         db.createObjectStore(STORE_WISHES, { keyPath: 'id' });
       }
+      if (!db.objectStoreNames.contains(STORE_CALENDAR)) {
+        db.createObjectStore(STORE_CALENDAR, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => resolve(request.result);
@@ -270,6 +276,7 @@ export async function loadAllData(): Promise<{
   waterEntries: WaterEntry[];
   kickEntries: KickEntry[];
   wishes: WishItem[];
+  calendarEvents: CalendarEvent[];
   trash: TrashEntry[];
   settings: AppSettings;
 }> {
@@ -339,6 +346,18 @@ export async function loadAllData(): Promise<{
       req.onerror = () => reject(req.error);
     });
     wishes.sort((a, b) => b.createdAt - a.createdAt);
+
+    const calendarEvents = await new Promise<CalendarEvent[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_CALENDAR, 'readonly');
+      const req = tx.objectStore(STORE_CALENDAR).getAll();
+      req.onsuccess = () => resolve((req.result as CalendarEvent[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    calendarEvents.sort((a, b) => {
+      const d = a.date.localeCompare(b.date);
+      if (d !== 0) return d;
+      return (a.time || '').localeCompare(b.time || '');
+    });
 
     const trash = await new Promise<TrashEntry[]>((resolve, reject) => {
       const tx = db.transaction(STORE_TRASH, 'readonly');
@@ -560,6 +579,7 @@ export async function loadAllData(): Promise<{
       waterEntries,
       kickEntries,
       wishes,
+      calendarEvents,
       trash,
       settings: mergedSettings,
     };
@@ -576,6 +596,7 @@ export async function loadAllData(): Promise<{
       waterEntries: [],
       kickEntries: [],
       wishes: [],
+      calendarEvents: [],
       trash: [],
       settings: DEFAULT_SETTINGS,
     };
@@ -856,6 +877,26 @@ export async function deleteWishItem(id: string): Promise<void> {
   });
 }
 
+export async function saveCalendarEvent(event: CalendarEvent): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_CALENDAR, 'readwrite');
+    tx.objectStore(STORE_CALENDAR).put(event);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function deleteCalendarEvent(id: string): Promise<void> {
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_CALENDAR, 'readwrite');
+    tx.objectStore(STORE_CALENDAR).delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 export async function saveSettings(settings: AppSettings): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -876,7 +917,8 @@ export async function replaceAllData(
   pressureEntries?: BloodPressureEntry[],
   waterEntries?: WaterEntry[],
   kickEntries?: KickEntry[],
-  wishes?: WishItem[]
+  wishes?: WishItem[],
+  calendarEvents?: CalendarEvent[]
 ): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
@@ -892,6 +934,7 @@ export async function replaceAllData(
         STORE_WATER,
         STORE_KICKS,
         STORE_WISHES,
+        STORE_CALENDAR,
       ],
       'readwrite'
     );
@@ -951,6 +994,13 @@ export async function replaceAllData(
       wishesStore.clear();
       for (const wish of wishes) {
         wishesStore.put(wish);
+      }
+    }
+    if (Array.isArray(calendarEvents)) {
+      const calStore = tx.objectStore(STORE_CALENDAR);
+      calStore.clear();
+      for (const ev of calendarEvents) {
+        calStore.put(ev);
       }
     }
     if (Array.isArray(trash)) {

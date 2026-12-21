@@ -35,6 +35,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingBackupContent: String? = null
+    private var pendingLaunchTab: String? = null
+    private var isPageLoaded = false
+
+    companion object {
+        const val EXTRA_OPEN_TAB = "open_tab"
+    }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -122,6 +128,7 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingLaunchTab = intent?.getStringExtra(EXTRA_OPEN_TAB)
 
         WindowInsetsControllerCompat(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
@@ -197,6 +204,11 @@ class MainActivity : AppCompatActivity() {
                 return interceptAppAsset(assetLoader, request.url)
             }
 
+            override fun onPageFinished(view: WebView, url: String) {
+                super.onPageFinished(view, url)
+                isPageLoaded = true
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView,
                 request: WebResourceRequest
@@ -262,6 +274,33 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://appassets.androidplatform.net/index.html")
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val target = intent.getStringExtra(EXTRA_OPEN_TAB)
+        if (!target.isNullOrBlank()) {
+            pendingLaunchTab = target
+            if (isPageLoaded && ::webView.isInitialized) {
+                val safeTarget = target.replace("'", "")
+                pendingLaunchTab = null
+                webView.evaluateJavascript(
+                    "window.__onWidgetLaunchTarget && window.__onWidgetLaunchTarget('$safeTarget')",
+                    null
+                )
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (isPageLoaded && ::webView.isInitialized) {
+            webView.evaluateJavascript(
+                "window.__onWidgetSyncRequested && window.__onWidgetSyncRequested()",
+                null
+            )
+        }
+    }
+
     inner class AndroidBridge {
         @JavascriptInterface
         fun saveBackup(filename: String, jsonContent: String) {
@@ -323,6 +362,30 @@ class MainActivity : AppCompatActivity() {
                 } catch (_: Exception) {
                 }
             }
+        }
+
+        @JavascriptInterface
+        fun syncKicksWidget(todayIso: String, todayCount: Int, latestTodayTs: Long) {
+            WidgetStore.syncKicksFromWeb(this@MainActivity, todayIso, todayCount, latestTodayTs)
+            KicksWidgetProvider.updateAllWidgets(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun consumePendingWidgetKicks(): String {
+            return WidgetStore.consumePendingKicks(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun syncCalendarWidget(agendaJson: String) {
+            WidgetStore.syncCalendarAgenda(this@MainActivity, agendaJson)
+            CalendarWidgetProvider.updateAllWidgets(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun consumeLaunchTarget(): String {
+            val target = pendingLaunchTab ?: ""
+            pendingLaunchTab = null
+            return target
         }
     }
 }

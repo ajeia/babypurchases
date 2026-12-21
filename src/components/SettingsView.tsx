@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Baby,
   CalendarClock,
+  CalendarDays,
   Check,
   Coins,
   Download,
@@ -45,6 +46,7 @@ import {
 import {
   AppSettings,
   BloodPressureEntry,
+  CalendarEvent,
   Category,
   Currency,
   HospitalItem,
@@ -119,6 +121,7 @@ export interface ParsedBackupPayload {
   water?: WaterEntry[];
   kicks?: KickEntry[];
   wishes?: WishItem[];
+  calendar?: CalendarEvent[];
   trash?: TrashEntry[];
 }
 
@@ -137,6 +140,7 @@ interface SettingsViewProps {
   waterEntries: WaterEntry[];
   kickEntries: KickEntry[];
   wishes: WishItem[];
+  calendarEvents: CalendarEvent[];
   trash: TrashEntry[];
   onSaveSettings: (next: AppSettings) => Promise<void>;
   onImportBackup: (mode: 'replace' | 'merge', payload: ParsedBackupPayload) => Promise<void>;
@@ -174,6 +178,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   waterEntries,
   kickEntries,
   wishes,
+  calendarEvents,
   trash,
   onSaveSettings,
   onImportBackup,
@@ -211,6 +216,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     water: true,
     kicks: true,
     wishes: true,
+    calendar: true,
     trash: true,
   });
 
@@ -432,6 +438,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       water: true,
       kicks: true,
       wishes: true,
+      calendar: true,
       trash: true,
     });
     setIsBackupExportOpen(true);
@@ -488,6 +495,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     if (backupSelection.water) payload.water = waterEntries;
     if (backupSelection.kicks) payload.kicks = kickEntries;
     if (backupSelection.wishes) payload.wishes = wishes;
+    if (backupSelection.calendar) payload.calendar = calendarEvents;
     if (backupSelection.trash) payload.trash = trash;
 
     const jsonString = JSON.stringify(payload, null, 2);
@@ -534,6 +542,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         Array.isArray(parsed.water) ||
         Array.isArray(parsed.kicks) ||
         Array.isArray(parsed.wishes) ||
+        Array.isArray(parsed.calendar) ||
         Array.isArray(parsed.trash);
       if (!parsed || typeof parsed !== 'object' || (!hasAnyArray && !parsed.settings)) {
         setBackupMessage('Неверный формат файла');
@@ -552,6 +561,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         water: Array.isArray(parsed.water) ? parsed.water : undefined,
         kicks: Array.isArray(parsed.kicks) ? parsed.kicks : undefined,
         wishes: Array.isArray(parsed.wishes) ? parsed.wishes : undefined,
+        calendar: Array.isArray(parsed.calendar) ? parsed.calendar : undefined,
         trash: Array.isArray(parsed.trash) ? parsed.trash : undefined,
       });
     } catch {
@@ -577,6 +587,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       Array.isArray(payload.water) ? `вода: ${payload.water.length}` : null,
       Array.isArray(payload.kicks) ? `толчки: ${payload.kicks.length}` : null,
       Array.isArray(payload.wishes) ? `пожеланий: ${payload.wishes.length}` : null,
+      Array.isArray(payload.calendar) ? `календарь: ${payload.calendar.length}` : null,
     ].filter(Boolean);
     const details = summaryParts.length > 0 ? ` (${summaryParts.join(', ')})` : '';
     setBackupMessage(
@@ -733,6 +744,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       title: 'Дедлайны',
       desc: 'Сводный список задач со сроком',
       icon: <CalendarClock className="w-4 h-4 text-[#838BCC]" />,
+    },
+    calendar: {
+      title: 'Календарь',
+      desc: 'События, напоминания и сроки дел',
+      icon: <CalendarDays className="w-4 h-4 text-[#4E88B8]" />,
     },
     hospital: {
       title: 'В роддом',
@@ -1893,6 +1909,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         subtitle = ['Пожелания', formatDeletedAt(entry.deletedAt)]
                           .filter(Boolean)
                           .join(' · ');
+                      } else if (entry.kind === 'calendar') {
+                        const ev = entry.item;
+                        title = ev.title.trim() || 'Событие';
+                        emoji = '📅';
+                        subtitle = [
+                          ev.date,
+                          !ev.allDay && ev.time ? ev.time : null,
+                          formatDeletedAt(entry.deletedAt),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
                       } else {
                         title = entry.item.title;
                         emoji = '👶';
@@ -2022,6 +2049,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       water: !allSelected,
                       kicks: !allSelected,
                       wishes: !allSelected,
+                      calendar: !allSelected,
                       trash: !allSelected,
                     });
                   }}
@@ -2045,6 +2073,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       key: 'todos' as const,
                       label: 'Список дел и дедлайны',
                       count: todos.length,
+                    },
+                    {
+                      key: 'calendar' as const,
+                      label: 'Календарь',
+                      count: calendarEvents.length,
                     },
                     {
                       key: 'hospital' as const,
@@ -2182,6 +2215,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   Array.isArray(pendingImport.wishes)
                     ? `пожелания — ${pendingImport.wishes.length}`
                     : null,
+                  Array.isArray(pendingImport.calendar)
+                    ? `календарь — ${pendingImport.calendar.length}`
+                    : null,
                   Array.isArray(pendingImport.trash)
                     ? `корзина — ${pendingImport.trash.length}`
                     : null,
@@ -2196,7 +2232,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 !Array.isArray(pendingImport.pressure) ||
                 !Array.isArray(pendingImport.water) ||
                 !Array.isArray(pendingImport.kicks) ||
-                !Array.isArray(pendingImport.wishes)) && (
+                !Array.isArray(pendingImport.wishes) ||
+                !Array.isArray(pendingImport.calendar)) && (
                 <p className="text-[11px] text-[#5D6182] leading-snug">
                   Невыбранные разделы останутся без изменений.
                 </p>

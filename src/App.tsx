@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   Baby,
   CalendarClock,
+  CalendarDays,
   Droplets,
   Footprints,
   HeartPulse,
@@ -26,6 +27,7 @@ import {
 } from 'lucide-react';
 import { AppWishesView } from './components/AppWishesView';
 import { BloodPressureView } from './components/BloodPressureView';
+import { CalendarView } from './components/CalendarView';
 import { CategoryDrawer } from './components/CategoryDrawer';
 import { CompareView } from './components/CompareView';
 import { DeadlinesView } from './components/DeadlinesView';
@@ -60,6 +62,7 @@ import {
   DEFAULT_TODO_LISTS,
   deleteHospitalItem,
   deleteHospitalItemsBatch,
+  deleteCalendarEvent,
   deleteKickEntry,
   deleteNoteItem,
   deletePressureEntry,
@@ -77,6 +80,7 @@ import {
   replaceAllData,
   saveHospitalItem,
   saveHospitalItemsBatch,
+  saveCalendarEvent,
   saveKickEntry,
   saveNoteItem,
   savePressureEntry,
@@ -93,6 +97,7 @@ import {
 import {
   AppSettings,
   BloodPressureEntry,
+  CalendarEvent,
   FilterState,
   HospitalCountry,
   HospitalItem,
@@ -110,6 +115,12 @@ import {
   WaterEntry,
   WishItem,
 } from './types';
+import {
+  consumeLaunchTargetFromAndroid,
+  consumePendingWidgetKicksFromAndroid,
+  syncCalendarWidgetSnapshot,
+  syncKicksWidgetSnapshot,
+} from './utils/androidBridge';
 import { convertFromRub, convertToRub, formatMoney } from './utils/currency';
 import { getItemPhotos } from './utils/image';
 import { useBackLayer } from './utils/backNavigation';
@@ -129,6 +140,7 @@ export default function App() {
   const [waterEntries, setWaterEntries] = useState<WaterEntry[]>([]);
   const [kickEntries, setKickEntries] = useState<KickEntry[]>([]);
   const [wishes, setWishes] = useState<WishItem[]>([]);
+  const [calendarEvents, setCalendarEvents] = useState<CalendarEvent[]>([]);
   const [trash, setTrash] = useState<TrashEntry[]>([]);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
@@ -213,6 +225,7 @@ export default function App() {
         waterEntries: loadedWater,
         kickEntries: loadedKicks,
         wishes: loadedWishes,
+        calendarEvents: loadedCalendar,
         trash: loadedTrash,
         settings: loadedSettings,
       }) => {
@@ -224,10 +237,21 @@ export default function App() {
         setWaterEntries(loadedWater);
         setKickEntries(loadedKicks);
         setWishes(loadedWishes);
+        setCalendarEvents(loadedCalendar);
         setTrash(loadedTrash);
         setSettings(loadedSettings);
         const initialNavTabs = normalizeMainNavTabs(loadedSettings.mainNavTabs);
-        setActiveTab(normalizeStartTab(loadedSettings.startTab, initialNavTabs));
+        const launchTarget = consumeLaunchTargetFromAndroid();
+        if (launchTarget) {
+          if (initialNavTabs.includes(launchTarget)) {
+            setActiveTab(launchTarget);
+          } else {
+            setActiveTab('other');
+            setActiveOtherTool(launchTarget);
+          }
+        } else {
+          setActiveTab(normalizeStartTab(loadedSettings.startTab, initialNavTabs));
+        }
         setIsLoaded(true);
       }
     );
@@ -237,6 +261,75 @@ export default function App() {
     () => normalizeMainNavTabs(settings.mainNavTabs),
     [settings.mainNavTabs]
   );
+
+  const openSectionFromWidget = useCallback(
+    (target: 'kicks' | 'calendar') => {
+      if (mainNavTabs.includes(target)) {
+        setActiveTab(target);
+      } else {
+        setActiveTab('other');
+        setActiveOtherTool(target);
+      }
+    },
+    [mainNavTabs]
+  );
+
+  const syncPendingWidgetKicks = useCallback(async () => {
+    const timestamps = consumePendingWidgetKicksFromAndroid();
+    if (timestamps.length === 0) return;
+    const created: KickEntry[] = timestamps.map((ts) => ({
+      id: createId('kick'),
+      measuredAt: ts,
+      createdAt: ts,
+    }));
+    await Promise.all(created.map((entry) => saveKickEntry(entry)));
+    setKickEntries((prev) =>
+      [...created, ...prev].sort((a, b) => b.measuredAt - a.measuredAt)
+    );
+  }, []);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    void syncPendingWidgetKicks();
+
+    const handleVisibleOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncPendingWidgetKicks();
+      }
+    };
+
+    const win = window as unknown as {
+      __onWidgetSyncRequested?: () => void;
+      __onWidgetLaunchTarget?: (target: string) => void;
+    };
+    win.__onWidgetSyncRequested = () => {
+      void syncPendingWidgetKicks();
+    };
+    win.__onWidgetLaunchTarget = (target: string) => {
+      if (target === 'kicks' || target === 'calendar') {
+        openSectionFromWidget(target);
+      }
+    };
+
+    window.addEventListener('focus', handleVisibleOrFocus);
+    document.addEventListener('visibilitychange', handleVisibleOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibleOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibleOrFocus);
+      if (win.__onWidgetSyncRequested) delete win.__onWidgetSyncRequested;
+      if (win.__onWidgetLaunchTarget) delete win.__onWidgetLaunchTarget;
+    };
+  }, [isLoaded, syncPendingWidgetKicks, openSectionFromWidget]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    syncKicksWidgetSnapshot(kickEntries);
+  }, [isLoaded, kickEntries]);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    syncCalendarWidgetSnapshot(calendarEvents, todos);
+  }, [isLoaded, calendarEvents, todos]);
 
   useEffect(() => {
     if (!mainNavTabs.includes(activeTab)) {
@@ -812,6 +905,7 @@ export default function App() {
       water: importedWater,
       kicks: importedKicks,
       wishes: importedWishes,
+      calendar: importedCalendar,
       trash: importedTrash,
     } = payload;
 
@@ -823,6 +917,7 @@ export default function App() {
     const hasWater = Array.isArray(importedWater);
     const hasKicks = Array.isArray(importedKicks);
     const hasWishes = Array.isArray(importedWishes);
+    const hasCalendar = Array.isArray(importedCalendar);
     const hasTrash = Array.isArray(importedTrash);
 
     if (importMode === 'replace') {
@@ -944,7 +1039,8 @@ export default function App() {
         hasPressure ? importedPressure : undefined,
         hasWater ? importedWater : undefined,
         hasKicks ? importedKicks : undefined,
-        hasWishes ? importedWishes : undefined
+        hasWishes ? importedWishes : undefined,
+        hasCalendar ? importedCalendar : undefined
       );
       if (hasPurchases && importedItems) setItems(importedItems);
       setSettings(normalizedSettings);
@@ -971,6 +1067,15 @@ export default function App() {
       }
       if (hasWishes && importedWishes) {
         setWishes([...importedWishes].sort((a, b) => b.createdAt - a.createdAt));
+      }
+      if (hasCalendar && importedCalendar) {
+        setCalendarEvents(
+          [...importedCalendar].sort((a, b) => {
+            const d = a.date.localeCompare(b.date);
+            if (d !== 0) return d;
+            return (a.time || '').localeCompare(b.time || '');
+          })
+        );
       }
       if (hasTrash && importedTrash) {
         setTrash([...importedTrash].sort((a, b) => b.deletedAt - a.deletedAt));
@@ -1036,6 +1141,18 @@ export default function App() {
           ...importedWishes.filter((w) => !existingWishIds.has(w.id)),
         ].sort((a, b) => b.createdAt - a.createdAt)
       : wishes;
+
+    const existingCalendarIds = new Set(calendarEvents.map((ev) => ev.id));
+    const mergedCalendar = hasCalendar && importedCalendar
+      ? [
+          ...calendarEvents,
+          ...importedCalendar.filter((ev) => !existingCalendarIds.has(ev.id)),
+        ].sort((a, b) => {
+          const d = a.date.localeCompare(b.date);
+          if (d !== 0) return d;
+          return (a.time || '').localeCompare(b.time || '');
+        })
+      : calendarEvents;
 
     const existingTrashIds = new Set(trash.map((tr) => tr.id));
     const mergedTrash = hasTrash && importedTrash
@@ -1174,7 +1291,8 @@ export default function App() {
       hasPressure ? mergedPressure : undefined,
       hasWater ? mergedWater : undefined,
       hasKicks ? mergedKicks : undefined,
-      hasWishes ? mergedWishes : undefined
+      hasWishes ? mergedWishes : undefined,
+      hasCalendar ? mergedCalendar : undefined
     );
     setItems(mergedItems);
     setTodos(mergedTodos);
@@ -1184,6 +1302,7 @@ export default function App() {
     setWaterEntries(mergedWater);
     setKickEntries(mergedKicks);
     setWishes(mergedWishes);
+    setCalendarEvents(mergedCalendar);
     setTrash(mergedTrash);
     setSettings(mergedSettings);
   };
@@ -1893,6 +2012,57 @@ export default function App() {
     }
   };
 
+  // Calendar events handlers
+  const handleSaveCalendarEvent = async (
+    draft: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => {
+    const now = Date.now();
+    const nextEvent: CalendarEvent = {
+      id: draft.id || createId('cal'),
+      title: draft.title,
+      date: draft.date,
+      endDate: draft.endDate || undefined,
+      time: draft.time || undefined,
+      allDay: draft.allDay,
+      recurrence: draft.recurrence || undefined,
+      color: draft.color || 'iris',
+      note: draft.note?.trim() || undefined,
+      createdAt: draft.createdAt || now,
+      updatedAt: now,
+    };
+    await saveCalendarEvent(nextEvent);
+    setCalendarEvents((prev) => {
+      const exists = prev.some((ev) => ev.id === nextEvent.id);
+      const updated = exists
+        ? prev.map((ev) => (ev.id === nextEvent.id ? nextEvent : ev))
+        : [nextEvent, ...prev];
+      return [...updated].sort((a, b) => {
+        const d = a.date.localeCompare(b.date);
+        if (d !== 0) return d;
+        return (a.time || '').localeCompare(b.time || '');
+      });
+    });
+  };
+
+  const handleDeleteCalendarEvent = async (id: string) => {
+    const target = calendarEvents.find((ev) => ev.id === id);
+    await deleteCalendarEvent(id);
+    setCalendarEvents((prev) => prev.filter((ev) => ev.id !== id));
+    if (target) {
+      const entry: TrashEntry = {
+        id: createId('trash'),
+        kind: 'calendar',
+        deletedAt: Date.now(),
+        item: target,
+      };
+      await saveTrashEntry(entry);
+      setTrash((prev) => [entry, ...prev]);
+    }
+  };
+
   // Trash restore & delete handlers
   const handleRestoreTrash = async (entryId: string) => {
     const entry = trash.find((e) => e.id === entryId);
@@ -2019,6 +2189,19 @@ export default function App() {
       await saveWishItem(restored);
       setWishes((prev) =>
         [restored, ...prev].sort((a, b) => b.createdAt - a.createdAt)
+      );
+    } else if (entry.kind === 'calendar') {
+      const exists = calendarEvents.some((ev) => ev.id === entry.item.id);
+      const restored: CalendarEvent = exists
+        ? { ...entry.item, id: createId('cal') }
+        : entry.item;
+      await saveCalendarEvent(restored);
+      setCalendarEvents((prev) =>
+        [restored, ...prev].sort((a, b) => {
+          const d = a.date.localeCompare(b.date);
+          if (d !== 0) return d;
+          return (a.time || '').localeCompare(b.time || '');
+        })
       );
     }
 
@@ -2255,6 +2438,7 @@ export default function App() {
     other: { label: 'Другое', Icon: LayoutGrid },
     todos: { label: 'Список дел', Icon: ListTodo },
     deadlines: { label: 'Дедлайны', Icon: CalendarClock },
+    calendar: { label: 'Календарь', Icon: CalendarDays },
     hospital: { label: 'В роддом', Icon: Baby },
     notes: { label: 'Заметки', Icon: StickyNote },
     wishes: { label: 'Пожелания', Icon: Lightbulb },
@@ -2665,6 +2849,9 @@ export default function App() {
             wishes={wishes}
             onSaveWish={handleSaveWish}
             onDeleteWish={handleDeleteWish}
+            calendarEvents={calendarEvents}
+            onSaveCalendarEvent={handleSaveCalendarEvent}
+            onDeleteCalendarEvent={handleDeleteCalendarEvent}
             onPreviewPurchasePhoto={(photos, title, photoTitles) =>
               setStandalonePhotoPreview({ photos, title, photoTitles, initialIndex: 0 })
             }
@@ -2708,6 +2895,14 @@ export default function App() {
             onSaveTodo={handleSaveTodo}
             onDeleteTodo={handleDeleteTodo}
             onAddSection={handleAddTodoSection}
+          />
+        ) : activeTab === 'calendar' ? (
+          <CalendarView
+            events={calendarEvents}
+            todos={todos}
+            onSaveEvent={handleSaveCalendarEvent}
+            onDeleteEvent={handleDeleteCalendarEvent}
+            onToggleTodo={handleToggleTodo}
           />
         ) : activeTab === 'hospital' ? (
           <HospitalChecklistView
@@ -3154,6 +3349,7 @@ export default function App() {
         waterEntries={waterEntries}
         kickEntries={kickEntries}
         wishes={wishes}
+        calendarEvents={calendarEvents}
         trash={trash}
         onSaveSettings={handleSaveSettings}
         onImportBackup={handleImportBackup}

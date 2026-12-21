@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Baby,
   CalendarClock,
+  CalendarDays,
   Droplets,
   Footprints,
   HeartPulse,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import {
   BloodPressureEntry,
+  CalendarEvent,
   Category,
   Currency,
   HospitalCountry,
@@ -33,9 +35,11 @@ import {
 } from '../types';
 import { normalizeOtherToolsOrder } from '../db/storage';
 import { toLocalDateInput } from '../utils/pressureAnalytics';
-import { getLocalTodayIso } from '../utils/todoRecurrence';
+import { formatShortDateLabel, getLocalTodayIso } from '../utils/todoRecurrence';
+import { getUpcomingCalendarAgenda } from '../utils/calendarEvents';
 import { AppWishesView } from './AppWishesView';
 import { BloodPressureView } from './BloodPressureView';
+import { CalendarView } from './CalendarView';
 import { CompareView } from './CompareView';
 import { DeadlinesView } from './DeadlinesView';
 import { getHospitalStatus, HospitalChecklistView } from './HospitalChecklistView';
@@ -50,6 +54,7 @@ export type OtherTool =
   | 'actual'
   | 'todos'
   | 'deadlines'
+  | 'calendar'
   | 'hospital'
   | 'notes'
   | 'wishes'
@@ -165,6 +170,14 @@ interface OtherTabViewProps {
     }
   ) => Promise<void>;
   onDeleteWish: (id: string) => Promise<void>;
+  calendarEvents: CalendarEvent[];
+  onSaveCalendarEvent: (
+    event: Omit<CalendarEvent, 'id' | 'createdAt' | 'updatedAt'> & {
+      id?: string;
+      createdAt?: number;
+    }
+  ) => Promise<void>;
+  onDeleteCalendarEvent: (id: string) => Promise<void>;
   onPreviewPurchasePhoto?: (photos: string[], title: string, photoTitles?: string[]) => void;
 }
 
@@ -242,6 +255,9 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   wishes,
   onSaveWish,
   onDeleteWish,
+  calendarEvents,
+  onSaveCalendarEvent,
+  onDeleteCalendarEvent,
   onPreviewPurchasePhoto,
 }) => {
   const activeTodoCount = todos.filter((t) => !t.done && !t.archived).length;
@@ -268,6 +284,9 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
 
   const plannedItemsCount = items.filter((i) => i.status === 'planned').length;
   const actualItemsCount = items.filter((i) => i.status === 'actual' && !i.archived).length;
+  const upcomingCalendar = getUpcomingCalendarAgenda(calendarEvents, todos, todayIso, 14);
+  const todayCalendarCount = upcomingCalendar.filter((item) => item.date === todayIso).length;
+  const nextCalendarItem = upcomingCalendar[0];
 
   if (activeTool === 'hub') {
     const showPlannedInHub = !mainNavTabs.includes('planned');
@@ -344,6 +363,31 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
                     )}
                   </div>
                 )}
+              </div>
+            </button>
+          );
+        case 'calendar':
+          return (
+            <button
+              key="calendar"
+              type="button"
+              onClick={() => onSelectTool('calendar')}
+              className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] hover:bg-[#C7F3F6]/35 active:scale-[0.98] p-4 flex flex-col items-center justify-center gap-2.5 text-center transition-all min-h-[126px]"
+            >
+              <div className="w-12 h-12 rounded-2xl bg-[#C7F3F6]/80 flex items-center justify-center text-[#4E88B8]">
+                <CalendarDays className="w-6 h-6" />
+              </div>
+              <div>
+                <div className="text-sm font-semibold text-[#232642]">Календарь</div>
+                {todayCalendarCount > 0 ? (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {todayCalendarCount} сегодня
+                  </div>
+                ) : nextCalendarItem ? (
+                  <div className="mt-0.5 text-xs text-[#5D6182] tabular-nums">
+                    {formatShortDateLabel(nextCalendarItem.date)}
+                  </div>
+                ) : null}
               </div>
             </button>
           );
@@ -592,6 +636,19 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
         onSaveTodo={onSaveTodo}
         onDeleteTodo={onDeleteTodo}
         onAddSection={onAddTodoSection}
+      />
+    );
+  }
+
+  if (activeTool === 'calendar') {
+    return (
+      <CalendarView
+        events={calendarEvents}
+        todos={todos}
+        onBack={() => onSelectTool('hub')}
+        onSaveEvent={onSaveCalendarEvent}
+        onDeleteEvent={onDeleteCalendarEvent}
+        onToggleTodo={onToggleTodo}
       />
     );
   }
