@@ -470,20 +470,20 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
   return (
     <div className="space-y-3">
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
           {onBack && (
             <button
               type="button"
               onClick={onBack}
-              className="min-h-[44px] min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
+              className="min-h-[40px] min-w-[34px] sm:min-h-[44px] sm:min-w-[44px] -ml-1.5 flex items-center justify-center text-[#232642] hover:text-[#838BCC] hover:bg-[#B8AEE3]/20 rounded-xl shrink-0"
               aria-label="Назад"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
           )}
 
-          <div className="inline-flex items-center p-1 bg-[#B8AEE3]/25 rounded-xl">
+          <div className="inline-flex items-center p-0.5 sm:p-1 bg-[#B8AEE3]/25 rounded-xl min-w-0">
             {(
               [
                 { id: '7d', label: '7 дн' },
@@ -496,7 +496,7 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => setPeriod(tab.id)}
-                className={`min-h-[34px] px-2 sm:px-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                className={`min-h-[32px] sm:min-h-[34px] px-1.5 sm:px-2.5 rounded-lg text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap ${
                   period === tab.id
                     ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
                     : 'text-[#5D6182] hover:text-[#232642]'
@@ -508,7 +508,7 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() =>
@@ -520,16 +520,16 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
                 : 'Сейчас: новые внизу. Нажмите, чтобы переключить на «Новые вверху»'
             }
             aria-label="Изменить порядок сортировки"
-            className="min-h-[40px] px-2.5 rounded-xl bg-[#FEFDF9] border border-[#B8AEE3]/55 text-xs font-semibold text-[#232642] hover:bg-[#FADCFE]/30 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+            className="min-h-[38px] sm:min-h-[40px] px-2 sm:px-2.5 rounded-xl bg-[#FEFDF9] border border-[#B8AEE3]/55 text-[11px] sm:text-xs font-semibold text-[#232642] hover:bg-[#FADCFE]/30 inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 transition-colors"
           >
             {sortDirection === 'desc' ? (
               <>
-                <ArrowDownWideNarrow className="w-3.5 h-3.5 text-[#838BCC]" />
+                <ArrowDownWideNarrow className="w-3.5 h-3.5 text-[#838BCC] shrink-0" />
                 <span>Новые вверху</span>
               </>
             ) : (
               <>
-                <ArrowUpNarrowWide className="w-3.5 h-3.5 text-[#838BCC]" />
+                <ArrowUpNarrowWide className="w-3.5 h-3.5 text-[#838BCC] shrink-0" />
                 <span>Новые внизу</span>
               </>
             )}
@@ -540,10 +540,9 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
             onClick={openStatsModal}
             aria-label="Статистика толчков"
             title="Статистика"
-            className="min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+            className="min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] inline-flex items-center justify-center active:scale-[0.98] transition-all shrink-0"
           >
-            <BarChart3 className="w-4 h-4 shrink-0" />
-            <span>Статистика</span>
+            <BarChart3 className="w-4 h-4" />
           </button>
         </div>
       </div>
