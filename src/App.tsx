@@ -275,12 +275,13 @@ export default function App() {
   );
 
   const syncPendingWidgetKicks = useCallback(async () => {
-    const timestamps = consumePendingWidgetKicksFromAndroid();
-    if (timestamps.length === 0) return;
-    const created: KickEntry[] = timestamps.map((ts) => ({
+    const pending = consumePendingWidgetKicksFromAndroid();
+    if (pending.length === 0) return;
+    const created: KickEntry[] = pending.map((item) => ({
       id: createId('kick'),
-      measuredAt: ts,
-      createdAt: ts,
+      measuredAt: item.measuredAt,
+      intensity: item.intensity,
+      createdAt: item.measuredAt,
     }));
     await Promise.all(created.map((entry) => saveKickEntry(entry)));
     setKickEntries((prev) =>

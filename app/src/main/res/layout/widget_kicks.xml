@@ -12,39 +12,48 @@
     android:paddingBottom="8dp">
 
     <LinearLayout
+        android:id="@+id/widget_kicks_open_area"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="match_parent"
         android:layout_weight="1"
-        android:orientation="vertical">
+        android:gravity="center_vertical"
+        android:orientation="vertical"
+        android:paddingEnd="6dp">
 
-        <TextView
-            android:id="@+id/kicks_widget_label"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="@string/widget_kicks_title"
-            android:textColor="#5D6182"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/kicks_widget_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="0"
-            android:textColor="#232642"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            <TextView
+                android:id="@+id/kicks_widget_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:maxLines="1"
+                android:text="@string/widget_kicks_title"
+                android:textColor="#5D6182"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/kicks_widget_count"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="0 сегодня"
+                android:textColor="#232642"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/kicks_widget_sub"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="1dp"
+            android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_kicks_tap_hint"
@@ -52,17 +61,68 @@
             android:textSize="10sp" />
     </LinearLayout>
 
-    <TextView
-        android:id="@+id/kicks_widget_add_btn"
-        android:layout_width="44dp"
-        android:layout_height="44dp"
-        android:layout_marginStart="6dp"
-        android:background="@drawable/widget_plus_btn_bg"
-        android:contentDescription="@string/widget_kicks_add_cd"
-        android:gravity="center"
-        android:text="+"
-        android:textColor="#FEFDF9"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/kicks_chip_active"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:background="@drawable/widget_chip_bg"
+            android:gravity="center"
+            android:minWidth="36dp"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="@string/widget_kicks_act"
+            android:textColor="#5D6182"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/kicks_chip_moderate"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_chip_bg"
+            android:gravity="center"
+            android:minWidth="40dp"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="@string/widget_kicks_mod"
+            android:textColor="#5D6182"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/kicks_chip_single"
+            android:layout_width="wrap_content"
+            android:layout_height="38dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_chip_bg"
+            android:gravity="center"
+            android:minWidth="36dp"
+            android:paddingStart="7dp"
+            android:paddingEnd="7dp"
+            android:text="@string/widget_kicks_single"
+            android:textColor="#5D6182"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/kicks_widget_add_btn"
+            android:layout_width="42dp"
+            android:layout_height="42dp"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/widget_plus_btn_bg"
+            android:contentDescription="@string/widget_kicks_add_cd"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#FEFDF9"
+            android:textSize="22sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
 </LinearLayout>

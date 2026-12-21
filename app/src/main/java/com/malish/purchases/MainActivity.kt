@@ -365,8 +365,23 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun syncKicksWidget(todayIso: String, todayCount: Int, latestTodayTs: Long) {
-            WidgetStore.syncKicksFromWeb(this@MainActivity, todayIso, todayCount, latestTodayTs)
+        fun syncKicksWidget(
+            todayIso: String,
+            todayCount: Int,
+            latestTodayTs: Long,
+            activeCount: Int,
+            moderateCount: Int,
+            singleCount: Int
+        ) {
+            WidgetStore.syncKicksFromWeb(
+                this@MainActivity,
+                todayIso,
+                todayCount,
+                latestTodayTs,
+                activeCount,
+                moderateCount,
+                singleCount
+            )
             KicksWidgetProvider.updateAllWidgets(this@MainActivity)
         }
 

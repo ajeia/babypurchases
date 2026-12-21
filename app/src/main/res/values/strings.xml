@@ -2,11 +2,13 @@
 <resources>
     <string name="app_name">Малыш</string>
     <string name="widget_kicks_title">Толчки</string>
-    <string name="widget_kicks_desc">Быстрый счётчик шевелений за сегодня с кнопкой +</string>
+    <string name="widget_kicks_desc">Счётчик шевелений за сегодня с выбором активности и кнопкой +</string>
     <string name="widget_kicks_tap_hint">Нажмите + чтобы отметить</string>
     <string name="widget_kicks_add_cd">Отметить толчок</string>
+    <string name="widget_kicks_act">Акт</string>
+    <string name="widget_kicks_mod">Сред</string>
+    <string name="widget_kicks_single">Раз</string>
     <string name="widget_calendar_label">Календарь</string>
-    <string name="widget_calendar_desc">Текущая дата и ближайшие события из календаря</string>
-    <string name="widget_calendar_subtitle">Ближайшие события</string>
+    <string name="widget_calendar_desc">Сетка текущего месяца с событиями и ближайшими делами</string>
     <string name="widget_calendar_empty">Событий пока нет — нажмите, чтобы добавить</string>
 </resources>
