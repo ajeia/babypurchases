@@ -136,6 +136,8 @@ interface OtherTabViewProps {
   ) => Promise<void>;
   onDeletePressureEntry: (id: string) => Promise<void>;
   waterEntries: WaterEntry[];
+  collapsedWaterDays: Record<string, boolean>;
+  onChangeCollapsedWaterDays: (next: Record<string, boolean>) => Promise<void>;
   onSaveWaterEntry: (
     entry: Omit<WaterEntry, 'id' | 'createdAt'> & {
       id?: string;
@@ -226,6 +228,8 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   onSavePressureEntry,
   onDeletePressureEntry,
   waterEntries,
+  collapsedWaterDays,
+  onChangeCollapsedWaterDays,
   onSaveWaterEntry,
   onDeleteWaterEntry,
   kickEntries,
@@ -631,6 +635,8 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
     return (
       <WaterTrackerView
         entries={waterEntries}
+        collapsedDays={collapsedWaterDays}
+        onChangeCollapsedDays={onChangeCollapsedWaterDays}
         onBack={() => onSelectTool('hub')}
         onSaveEntry={onSaveWaterEntry}
         onDeleteEntry={onDeleteWaterEntry}

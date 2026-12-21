@@ -86,6 +86,14 @@ function getKickIntensityTextClass(intensity?: KickIntensity): string {
   }
 }
 
+function getTimeOfDayMs(ts: number): number {
+  const d = new Date(ts);
+  return (
+    ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 +
+    d.getMilliseconds()
+  );
+}
+
 function formatDayHeading(ts: number, todayKey: string, yesterdayKey: string): string {
   const key = toLocalDateInput(ts);
   if (key === todayKey) return 'Сегодня';
@@ -229,8 +237,20 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
       g.items.push(e);
     }
 
+    const dir = sortDirection === 'asc' ? 1 : -1;
+    groups.sort((a, b) => a.dateKey.localeCompare(b.dateKey) * dir);
+    for (const g of groups) {
+      g.items.sort((a, b) => {
+        const timeDiff = (getTimeOfDayMs(a.measuredAt) - getTimeOfDayMs(b.measuredAt)) * dir;
+        if (timeDiff !== 0) return timeDiff;
+        const tsDiff = (a.measuredAt - b.measuredAt) * dir;
+        if (tsDiff !== 0) return tsDiff;
+        return (a.createdAt - b.createdAt) * dir;
+      });
+    }
+
     return groups;
-  }, [filteredEntries, todayKey, yesterdayKey]);
+  }, [filteredEntries, sortDirection, todayKey, yesterdayKey]);
 
   const toggleDayCollapse = (dateKey: string) => {
     const next = { ...collapsedDays };
@@ -520,10 +540,10 @@ export const KicksTrackerView: React.FC<KicksTrackerViewProps> = ({
             onClick={openStatsModal}
             aria-label="Статистика толчков"
             title="Статистика"
-            className="min-h-[40px] min-w-[40px] sm:px-3 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all shrink-0"
+            className="min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-[#838BCC] hover:bg-[#6E76BF] text-[#FEFDF9] text-xs font-semibold inline-flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
           >
-            <BarChart3 className="w-4 h-4" />
-            <span className="hidden sm:inline">Статистика</span>
+            <BarChart3 className="w-4 h-4 shrink-0" />
+            <span>Статистика</span>
           </button>
         </div>
       </div>

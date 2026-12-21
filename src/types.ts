@@ -298,6 +298,7 @@ export interface AppSettings {
   pressureThresholdDia?: number;
   kicksSortDirection?: 'desc' | 'asc';
   collapsedKickDays?: Record<string, boolean>;
+  collapsedWaterDays?: Record<string, boolean>;
   mainNavTabs?: MainTab[];
   startTab?: MainTab;
 }

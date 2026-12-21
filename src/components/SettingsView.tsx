@@ -468,6 +468,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       scopedSettings.collapsedHospitalSections = settings.collapsedHospitalSections;
       scopedSettings.hospitalStrikethroughPacked = settings.hospitalStrikethroughPacked;
     }
+    if (backupSelection.water) {
+      scopedSettings.collapsedWaterDays = settings.collapsedWaterDays;
+    }
     if (backupSelection.kicks) {
       scopedSettings.kicksSortDirection = settings.kicksSortDirection;
       scopedSettings.collapsedKickDays = settings.collapsedKickDays;

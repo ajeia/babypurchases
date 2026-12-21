@@ -901,6 +901,15 @@ export default function App() {
                 : normalizeMainNavTabs(settings.mainNavTabs)
             )
           : settings.startTab,
+        ...(hasWater
+          ? {
+              collapsedWaterDays:
+                importedSettings.collapsedWaterDays &&
+                typeof importedSettings.collapsedWaterDays === 'object'
+                  ? importedSettings.collapsedWaterDays
+                  : {},
+            }
+          : {}),
         ...(hasKicks
           ? {
               kicksSortDirection:
@@ -1148,6 +1157,10 @@ export default function App() {
       collapsedKickDays: {
         ...(importedSettings.collapsedKickDays || {}),
         ...(settings.collapsedKickDays || {}),
+      },
+      collapsedWaterDays: {
+        ...(importedSettings.collapsedWaterDays || {}),
+        ...(settings.collapsedWaterDays || {}),
       },
     };
 
@@ -2206,6 +2219,13 @@ export default function App() {
     });
   };
 
+  const handleChangeCollapsedWaterDays = async (next: Record<string, boolean>) => {
+    await handleSaveSettings({
+      ...settings,
+      collapsedWaterDays: next,
+    });
+  };
+
   const activeCategoryObj =
     purchaseViewMode !== null && selectedCategoryId !== 'all'
       ? categoryMap.get(selectedCategoryId)
@@ -2631,6 +2651,8 @@ export default function App() {
             onSavePressureEntry={handleSavePressureEntry}
             onDeletePressureEntry={handleDeletePressureEntry}
             waterEntries={waterEntries}
+            collapsedWaterDays={settings.collapsedWaterDays ?? {}}
+            onChangeCollapsedWaterDays={handleChangeCollapsedWaterDays}
             onSaveWaterEntry={handleSaveWaterEntry}
             onDeleteWaterEntry={handleDeleteWaterEntry}
             kickEntries={kickEntries}
@@ -2749,6 +2771,8 @@ export default function App() {
         ) : activeTab === 'water' ? (
           <WaterTrackerView
             entries={waterEntries}
+            collapsedDays={settings.collapsedWaterDays ?? {}}
+            onChangeCollapsedDays={handleChangeCollapsedWaterDays}
             onSaveEntry={handleSaveWaterEntry}
             onDeleteEntry={handleDeleteWaterEntry}
           />

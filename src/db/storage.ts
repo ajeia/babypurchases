@@ -213,6 +213,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pressureThresholdDia: DEFAULT_PRESSURE_THRESHOLD_DIA,
   kicksSortDirection: 'desc',
   collapsedKickDays: {},
+  collapsedWaterDays: {},
   mainNavTabs: [...DEFAULT_MAIN_TABS],
   startTab: 'planned',
 };
@@ -522,6 +523,10 @@ export async function loadAllData(): Promise<{
           collapsedKickDays:
             settings.collapsedKickDays && typeof settings.collapsedKickDays === 'object'
               ? settings.collapsedKickDays
+              : {},
+          collapsedWaterDays:
+            settings.collapsedWaterDays && typeof settings.collapsedWaterDays === 'object'
+              ? settings.collapsedWaterDays
               : {},
           ...(() => {
             const mainNavTabs = normalizeMainNavTabs(settings.mainNavTabs);

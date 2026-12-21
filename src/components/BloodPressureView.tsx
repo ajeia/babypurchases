@@ -828,7 +828,7 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
                 <button
                   type="button"
                   onClick={openThresholdModal}
-                  aria-label="Изменить максимальное давление"
+                  aria-label="Изменить порог высокого давления"
                   title="Изменить порог"
                   className="p-1.5 -m-1.5 rounded-lg text-[#838BCC] hover:bg-[#B8AEE3]/25 active:scale-95 transition-colors shrink-0"
                 >
@@ -1710,7 +1710,7 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
                                   setIsInsightsOpen(false);
                                   openThresholdModal();
                                 }}
-                                aria-label="Изменить максимальное давление"
+                                aria-label="Изменить порог высокого давления"
                                 className="p-1 -m-1 rounded-lg text-[#838BCC] hover:bg-[#B8AEE3]/25 shrink-0"
                               >
                                 <Pencil className="w-3 h-3" />
@@ -1819,7 +1819,7 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
           >
             <div className="flex items-center justify-between px-4 py-3 border-b border-[#B8AEE3]/35">
               <h3 className="font-display text-sm font-semibold text-[#232642]">
-                Максимальное давление
+                Порог высокого давления
               </h3>
               <button
                 type="button"

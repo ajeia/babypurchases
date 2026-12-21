@@ -240,15 +240,7 @@ export function formatBpDate(ts: number, lang: PressureReportLang = 'ru', withYe
 }
 
 export function formatBpTime(ts: number): string {
-  try {
-    return new Date(ts).toLocaleTimeString('ru-RU', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-  } catch {
-    return toLocalTimeInput(ts);
-  }
+  return toLocalTimeInput(ts);
 }
 
 export function formatBpDateTime(
@@ -409,12 +401,22 @@ export function analyzeBloodPressure(
 
   for (const ds of dayStats) {
     const readScore = getPressureHighScore(ds.maxSys, ds.maxDia, resolvedThreshold);
-    if (!peakDayByReading || readScore > peakDayByReadingScore) {
+    if (
+      !peakDayByReading ||
+      readScore > peakDayByReadingScore ||
+      (readScore === peakDayByReadingScore &&
+        ds.maxSys + ds.maxDia > peakDayByReading.maxSys + peakDayByReading.maxDia)
+    ) {
       peakDayByReading = ds;
       peakDayByReadingScore = readScore;
     }
     const avgScore = getPressureHighScore(ds.avgSys, ds.avgDia, resolvedThreshold);
-    if (!peakDayByAverage || avgScore > peakDayByAverageScore) {
+    if (
+      !peakDayByAverage ||
+      avgScore > peakDayByAverageScore ||
+      (avgScore === peakDayByAverageScore &&
+        ds.avgSys + ds.avgDia > peakDayByAverage.avgSys + peakDayByAverage.avgDia)
+    ) {
       peakDayByAverage = ds;
       peakDayByAverageScore = avgScore;
     }
@@ -443,7 +445,11 @@ export function analyzeBloodPressure(
         item.diastolic,
         resolvedThreshold
       );
-      if (itemScore > slotPeakScore) {
+      if (
+        itemScore > slotPeakScore ||
+        (itemScore === slotPeakScore &&
+          item.systolic + item.diastolic > slotPeak.systolic + slotPeak.diastolic)
+      ) {
         slotPeak = item;
         slotPeakScore = itemScore;
       }
@@ -467,7 +473,12 @@ export function analyzeBloodPressure(
   let peakTimeSlotScore = -Infinity;
   for (const ts of timeSlots) {
     const score = getPressureHighScore(ts.avgSys, ts.avgDia, resolvedThreshold);
-    if (!peakTimeSlot || score > peakTimeSlotScore) {
+    if (
+      !peakTimeSlot ||
+      score > peakTimeSlotScore ||
+      (score === peakTimeSlotScore &&
+        ts.avgSys + ts.avgDia > peakTimeSlot.avgSys + peakTimeSlot.avgDia)
+    ) {
       peakTimeSlot = ts;
       peakTimeSlotScore = score;
     }

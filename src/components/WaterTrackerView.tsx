@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Droplets,
   Trash2,
@@ -20,6 +22,8 @@ import {
 
 interface WaterTrackerViewProps {
   entries: WaterEntry[];
+  collapsedDays: Record<string, boolean>;
+  onChangeCollapsedDays: (next: Record<string, boolean>) => Promise<void>;
   onBack?: () => void;
   onSaveEntry: (
     entry: Omit<WaterEntry, 'id' | 'createdAt'> & {
@@ -44,6 +48,14 @@ function formatWaterLiters(ml: number): string {
   return `${liters.toLocaleString('ru-RU')} л`;
 }
 
+function getTimeOfDayMs(ts: number): number {
+  const d = new Date(ts);
+  return (
+    ((d.getHours() * 60 + d.getMinutes()) * 60 + d.getSeconds()) * 1000 +
+    d.getMilliseconds()
+  );
+}
+
 function formatDayHeading(ts: number, todayKey: string, yesterdayKey: string): string {
   const key = toLocalDateInput(ts);
   if (key === todayKey) return 'Сегодня';
@@ -59,6 +71,8 @@ function formatDayHeading(ts: number, todayKey: string, yesterdayKey: string): s
 
 export const WaterTrackerView: React.FC<WaterTrackerViewProps> = ({
   entries,
+  collapsedDays,
+  onChangeCollapsedDays,
   onBack,
   onSaveEntry,
   onDeleteEntry,
@@ -169,8 +183,45 @@ export const WaterTrackerView: React.FC<WaterTrackerViewProps> = ({
       g.items.push(e);
     }
 
+    groups.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+    for (const g of groups) {
+      g.items.sort((a, b) => {
+        const timeDiff = getTimeOfDayMs(b.measuredAt) - getTimeOfDayMs(a.measuredAt);
+        if (timeDiff !== 0) return timeDiff;
+        const tsDiff = b.measuredAt - a.measuredAt;
+        if (tsDiff !== 0) return tsDiff;
+        return b.createdAt - a.createdAt;
+      });
+    }
+
     return groups;
   }, [filteredDesc, todayKey, yesterdayKey]);
+
+  const toggleDayCollapse = (dateKey: string) => {
+    const next = { ...collapsedDays };
+    if (next[dateKey]) {
+      delete next[dateKey];
+    } else {
+      next[dateKey] = true;
+    }
+    void onChangeCollapsedDays(next);
+  };
+
+  const allCollapsed =
+    dayGroups.length > 0 && dayGroups.every((g) => Boolean(collapsedDays[g.dateKey]));
+
+  const handleToggleCollapseAll = () => {
+    const target = !allCollapsed;
+    const next = { ...collapsedDays };
+    for (const g of dayGroups) {
+      if (target) {
+        next[g.dateKey] = true;
+      } else {
+        delete next[g.dateKey];
+      }
+    }
+    void onChangeCollapsedDays(next);
+  };
 
   const handleQuickSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -464,68 +515,111 @@ export const WaterTrackerView: React.FC<WaterTrackerViewProps> = ({
         </div>
       ) : (
         <div className="space-y-2.5">
-          {dayGroups.map((group) => (
-            <div
-              key={group.dateKey}
-              className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] overflow-hidden"
-            >
-              <div className="px-3.5 py-2 bg-[#C7F3F6]/38 border-b border-[#B8AEE3]/30 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#232642]">
-                  {group.heading}
-                </span>
-                <span className="text-xs font-bold text-[#232642] tabular-nums">
-                  Итого: {formatWaterMl(group.totalMl)}
-                  {group.totalMl >= 1000 ? ` (${formatWaterLiters(group.totalMl)})` : ''}
-                </span>
-              </div>
-
-              <div className="divide-y divide-[#B8AEE3]/25">
-                {group.items.map((entry) => (
-                  <div
-                    key={entry.id}
-                    onClick={() => openEditModal(entry)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openEditModal(entry);
-                      }
-                    }}
-                    className="px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#C7F3F6]/18 active:bg-[#C7F3F6]/30 cursor-pointer transition-colors"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <div className="flex items-baseline gap-2.5">
-                        <span className="text-base font-bold text-[#232642] tabular-nums">
-                          {formatWaterMl(entry.amountMl)}
-                        </span>
-                        <span className="text-xs text-[#5D6182] tabular-nums">
-                          {formatBpTime(entry.measuredAt)}
-                        </span>
-                      </div>
-                      {entry.note?.trim() && (
-                        <p className="text-xs text-[#232642]/80 line-clamp-2 break-words">
-                          {entry.note}
-                        </p>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setPendingDelete(entry);
-                      }}
-                      aria-label={`Удалить запись ${entry.amountMl} мл`}
-                      className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-[#5D6182] hover:text-red-600 hover:bg-red-50 shrink-0"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
+          {dayGroups.length > 1 && (
+            <div className="flex items-center justify-between gap-2 px-1 text-xs text-[#5D6182]">
+              <span className="tabular-nums">
+                Дней: {dayGroups.length} · записей: {filteredDesc.length}
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleCollapseAll}
+                className="text-xs font-semibold text-[#838BCC] hover:underline whitespace-nowrap shrink-0"
+              >
+                {allCollapsed ? 'Развернуть все' : 'Свернуть все'}
+              </button>
             </div>
-          ))}
+          )}
+
+          {dayGroups.map((group) => {
+            const isCollapsed = Boolean(collapsedDays[group.dateKey]);
+            return (
+              <section
+                key={group.dateKey}
+                className="rounded-2xl border border-[#B8AEE3]/45 bg-[#FEFDF9] overflow-hidden"
+              >
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleDayCollapse(group.dateKey)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      toggleDayCollapse(group.dateKey);
+                    }
+                  }}
+                  className={`px-3 py-2 bg-[#C7F3F6]/38 flex items-center justify-between gap-2 cursor-pointer select-none ${
+                    !isCollapsed ? 'border-b border-[#B8AEE3]/30' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {isCollapsed ? (
+                      <ChevronRight className="w-4 h-4 text-[#4E88B8] shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-[#4E88B8] shrink-0" />
+                    )}
+                    <span className="text-xs font-semibold text-[#232642] truncate">
+                      {group.heading}
+                    </span>
+                    <span className="text-[11px] text-[#5D6182] tabular-nums shrink-0">
+                      ({group.items.length})
+                    </span>
+                  </div>
+                  <span className="text-xs font-bold text-[#232642] tabular-nums shrink-0">
+                    Итого: {formatWaterMl(group.totalMl)}
+                    {group.totalMl >= 1000 ? ` (${formatWaterLiters(group.totalMl)})` : ''}
+                  </span>
+                </div>
+
+                {!isCollapsed && (
+                  <div className="divide-y divide-[#B8AEE3]/25">
+                    {group.items.map((entry) => (
+                      <div
+                        key={entry.id}
+                        onClick={() => openEditModal(entry)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            openEditModal(entry);
+                          }
+                        }}
+                        className="px-3.5 py-2.5 flex items-center gap-3 hover:bg-[#C7F3F6]/18 active:bg-[#C7F3F6]/30 cursor-pointer transition-colors"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-baseline gap-2.5">
+                            <span className="text-base font-bold text-[#232642] tabular-nums">
+                              {formatWaterMl(entry.amountMl)}
+                            </span>
+                            <span className="text-xs text-[#5D6182] tabular-nums">
+                              {formatBpTime(entry.measuredAt)}
+                            </span>
+                          </div>
+                          {entry.note?.trim() && (
+                            <p className="text-xs text-[#232642]/80 line-clamp-2 break-words">
+                              {entry.note}
+                            </p>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDelete(entry);
+                          }}
+                          aria-label={`Удалить запись ${entry.amountMl} мл`}
+                          className="min-h-[44px] min-w-[44px] -mr-2 flex items-center justify-center rounded-xl text-[#5D6182] hover:text-red-600 hover:bg-red-50 shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
 
