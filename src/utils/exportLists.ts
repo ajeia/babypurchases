@@ -635,6 +635,9 @@ function drawHospitalCheckbox(
   }
 }
 
+const PDF_FONT_FAMILY =
+  '"Plus Jakarta Sans", "Noto Sans Thai", "Sarabun", "Tahoma", system-ui, sans-serif';
+
 function wrapCanvasText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -642,16 +645,38 @@ function wrapCanvasText(
 ): string[] {
   const words = text.split(/\s+/).filter(Boolean);
   if (words.length === 0) return [''];
-  const lines: string[] = [];
-  let current = words[0];
 
-  for (let i = 1; i < words.length; i += 1) {
-    const candidate = `${current} ${words[i]}`;
+  // Split tokens that exceed maxWidth (common for unspaced Thai text)
+  const segments: string[] = [];
+  for (const word of words) {
+    if (ctx.measureText(word).width <= maxWidth) {
+      segments.push(word);
+      continue;
+    }
+    const chars = Array.from(word);
+    let piece = '';
+    for (const ch of chars) {
+      const next = piece + ch;
+      if (piece && ctx.measureText(next).width > maxWidth) {
+        segments.push(piece);
+        piece = ch;
+      } else {
+        piece = next;
+      }
+    }
+    if (piece) segments.push(piece);
+  }
+
+  const lines: string[] = [];
+  let current = segments[0];
+
+  for (let i = 1; i < segments.length; i += 1) {
+    const candidate = `${current} ${segments[i]}`;
     if (ctx.measureText(candidate).width <= maxWidth) {
       current = candidate;
     } else {
       lines.push(current);
-      current = words[i];
+      current = segments[i];
     }
   }
   lines.push(current);
@@ -679,19 +704,23 @@ function createPdfPageCanvas(
 
   // Footer
   ctx.fillStyle = '#8C90AB';
-  ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
+  ctx.font = `500 20px ${PDF_FONT_FAMILY}`;
   ctx.textAlign = 'left';
-  ctx.fillText(
-    brandOverride || (lang === 'en' ? 'Blood Pressure Diary' : 'Малыш'),
-    MARGIN_X,
-    PAGE_H - 34
-  );
+  const defaultBrand =
+    lang === 'en'
+      ? 'Blood Pressure Diary'
+      : lang === 'th'
+        ? 'สมุดบันทึกความดันโลหิต'
+        : 'Малыш';
+  ctx.fillText(brandOverride || defaultBrand, MARGIN_X, PAGE_H - 34);
   ctx.textAlign = 'right';
-  ctx.fillText(
-    lang === 'en' ? `Page ${pageNum}` : `Стр. ${pageNum}`,
-    PAGE_W - MARGIN_X,
-    PAGE_H - 34
-  );
+  const pageLabel =
+    lang === 'en'
+      ? `Page ${pageNum}`
+      : lang === 'th'
+        ? `หน้า ${pageNum}`
+        : `Стр. ${pageNum}`;
+  ctx.fillText(pageLabel, PAGE_W - MARGIN_X, PAGE_H - 34);
   ctx.textAlign = 'left';
 
   return { canvas, ctx };
@@ -1472,6 +1501,7 @@ function renderBloodPressureReportSection(params: {
     cursor,
   } = params;
   const isEn = lang === 'en';
+  const isTh = lang === 'th';
   const threshold = resolvePressureThreshold(rawThreshold);
   const thrLabel = `${threshold.sys}/${threshold.dia}`;
   const sortedAsc = [...entries].sort((a, b) => a.measuredAt - b.measuredAt);
@@ -1495,16 +1525,16 @@ function renderBloodPressureReportSection(params: {
     ensureSpace(100);
     const { ctx } = cursor.page;
     ctx.fillStyle = '#232642';
-    ctx.font = '700 34px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = `700 34px ${PDF_FONT_FAMILY}`;
     ctx.fillText(title, MARGIN_X, cursor.y + 32);
-    cursor.y += 44;
+    cursor.y += 46;
     if (subtitle) {
       ctx.fillStyle = '#5D6182';
-      ctx.font = '500 20px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = `500 20px ${PDF_FONT_FAMILY}`;
       const subLines = wrapCanvasText(ctx, subtitle, CONTENT_W);
       for (const line of subLines) {
         ctx.fillText(line, MARGIN_X, cursor.y + 18);
-        cursor.y += 26;
+        cursor.y += 28;
       }
       cursor.y += 4;
     }
@@ -1517,7 +1547,8 @@ function renderBloodPressureReportSection(params: {
     cursor.y += 24;
   };
 
-  const generatedLabel = new Date().toLocaleDateString(isEn ? 'en-US' : 'ru-RU', {
+  const generatedLocale = isEn ? 'en-US' : isTh ? 'th-TH-u-ca-gregory' : 'ru-RU';
+  const generatedLabel = new Date().toLocaleDateString(generatedLocale, {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
@@ -1530,33 +1561,57 @@ function renderBloodPressureReportSection(params: {
         }`
       : isEn
         ? 'No entries'
-        : 'Нет записей';
+        : isTh
+          ? 'ไม่มีข้อมูล'
+          : 'Нет записей';
 
   const subtitleParts = [
     rangeText,
-    isEn ? `${sortedAsc.length} readings` : `Измерений: ${sortedAsc.length}`,
-    isEn ? `Target < ${thrLabel}` : `Порог ${thrLabel}`,
-    isEn ? `Generated ${generatedLabel}` : `Отчёт от ${generatedLabel}`,
+    isEn
+      ? `${sortedAsc.length} readings`
+      : isTh
+        ? `จำนวน ${sortedAsc.length} ครั้ง`
+        : `Измерений: ${sortedAsc.length}`,
+    isEn
+      ? `Target < ${thrLabel}`
+      : isTh
+        ? `เกณฑ์ < ${thrLabel}`
+        : `Порог ${thrLabel}`,
+    isEn
+      ? `Generated ${generatedLabel}`
+      : isTh
+        ? `สร้างเมื่อ ${generatedLabel}`
+        : `Отчёт от ${generatedLabel}`,
   ];
   if (patientName?.trim()) {
     subtitleParts.unshift(
-      isEn ? `Patient: ${patientName.trim()}` : `Пациент: ${patientName.trim()}`
+      isEn
+        ? `Patient: ${patientName.trim()}`
+        : isTh
+          ? `ผู้ป่วย: ${patientName.trim()}`
+          : `Пациент: ${patientName.trim()}`
     );
   }
 
   drawHeader(
-    isEn ? 'Blood Pressure Diary' : 'Дневник артериального давления',
+    isEn
+      ? 'Blood Pressure Diary'
+      : isTh
+        ? 'รายงานความดันโลหิต'
+        : 'Дневник артериального давления',
     subtitleParts.join(' · ')
   );
 
   if (sortedAsc.length === 0) {
     ensureSpace(50);
     cursor.page.ctx.fillStyle = '#5D6182';
-    cursor.page.ctx.font = '400 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    cursor.page.ctx.font = `400 24px ${PDF_FONT_FAMILY}`;
     cursor.page.ctx.fillText(
       isEn
         ? 'No blood pressure readings recorded for the selected period.'
-        : 'За выбранный период измерений давления нет.',
+        : isTh
+          ? 'ไม่มีบันทึกค่าความดันโลหิตในช่วงเวลาที่เลือก'
+          : 'За выбранный период измерений давления нет.',
       MARGIN_X,
       cursor.y + 24
     );
@@ -1580,20 +1635,24 @@ function renderBloodPressureReportSection(params: {
     const colW = CONTENT_W / 4;
     const cards = [
       {
-        label: isEn ? 'Average' : 'Среднее',
+        label: isEn ? 'Average' : isTh ? 'ค่าเฉลี่ย' : 'Среднее',
         value: `${analytics.avgSys}/${analytics.avgDia}`,
         sub:
           analytics.avgPulse !== null
             ? isEn
               ? `Pulse ${analytics.avgPulse} bpm`
-              : `Пульс ${analytics.avgPulse} уд/мин`
+              : isTh
+                ? `ชีพจร ${analytics.avgPulse} ครั้ง/นาที`
+                : `Пульс ${analytics.avgPulse} уд/мин`
             : isEn
               ? 'mmHg'
-              : 'мм рт. ст.',
+              : isTh
+                ? 'มม.ปรอท'
+                : 'мм рт. ст.',
         accent: '#232642',
       },
       {
-        label: isEn ? 'Maximum' : 'Максимум',
+        label: isEn ? 'Maximum' : isTh ? 'ค่าสูงสุด' : 'Максимум',
         value: analytics.maxEntry
           ? `${analytics.maxEntry.systolic}/${analytics.maxEntry.diastolic}`
           : '—',
@@ -1608,7 +1667,7 @@ function renderBloodPressureReportSection(params: {
             : '#838BCC',
       },
       {
-        label: isEn ? 'Minimum' : 'Минимум',
+        label: isEn ? 'Minimum' : isTh ? 'ค่าต่ำสุด' : 'Минимум',
         value: analytics.minEntry
           ? `${analytics.minEntry.systolic}/${analytics.minEntry.diastolic}`
           : '—',
@@ -1618,13 +1677,19 @@ function renderBloodPressureReportSection(params: {
         accent: '#4E88B8',
       },
       {
-        label: isEn ? `Above ${thrLabel}` : `Выше ${thrLabel}`,
+        label: isEn
+          ? `Above ${thrLabel}`
+          : isTh
+            ? `สูงกว่า ${thrLabel}`
+            : `Выше ${thrLabel}`,
         value: `${analytics.highThresholdCount} / ${analytics.count}`,
         sub:
           analytics.highThresholdCount === 0
             ? isEn
               ? `All < ${thrLabel}`
-              : `Все < ${thrLabel}`
+              : isTh
+                ? `ทั้งหมด < ${thrLabel}`
+                : `Все < ${thrLabel}`
             : `${Math.round((analytics.highThresholdCount / analytics.count) * 100)}%`,
         accent: analytics.highThresholdCount > 0 ? '#DC2626' : '#232642',
       },
@@ -1641,15 +1706,15 @@ function renderBloodPressureReportSection(params: {
         ctx.stroke();
       }
       ctx.fillStyle = '#5D6182';
-      ctx.font = '600 18px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = `600 18px ${PDF_FONT_FAMILY}`;
       ctx.fillText(card.label, cx + 18, y + 32);
 
       ctx.fillStyle = card.accent;
-      ctx.font = '700 31px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = `700 31px ${PDF_FONT_FAMILY}`;
       ctx.fillText(card.value, cx + 18, y + 72);
 
       ctx.fillStyle = '#5D6182';
-      ctx.font = '500 17px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = `500 17px ${PDF_FONT_FAMILY}`;
       ctx.fillText(card.sub, cx + 18, y + 102);
     });
   }
@@ -1669,33 +1734,46 @@ function renderBloodPressureReportSection(params: {
     ctx.stroke();
 
     ctx.fillStyle = '#232642';
-    ctx.font = '700 22px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = `700 22px ${PDF_FONT_FAMILY}`;
     ctx.fillText(
-      isEn ? 'Blood Pressure Trend (mmHg)' : 'График динамики давления (мм рт. ст.)',
+      isEn
+        ? 'Blood Pressure Trend (mmHg)'
+        : isTh
+          ? 'แนวโน้มความดันโลหิต (มม.ปรอท)'
+          : 'График динамики давления (мм рт. ст.)',
       MARGIN_X + 20,
       y + 34
     );
 
-    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = `600 16px ${PDF_FONT_FAMILY}`;
+    const limitLegend = isEn
+      ? `-- ${thrLabel} limit`
+      : isTh
+        ? `-- เกณฑ์ ${thrLabel}`
+        : `-- порог ${thrLabel}`;
+    const diaLegend = isEn
+      ? '● Diastolic (DIA)'
+      : isTh
+        ? '● ล่าง (DIA)'
+        : '● Нижнее (DIA)';
+    const sysLegend = isEn
+      ? '● Systolic (SYS)'
+      : isTh
+        ? '● บน (SYS)'
+        : '● Верхнее (SYS)';
+
     ctx.textAlign = 'right';
+    let rx = MARGIN_X + CONTENT_W - 20;
     ctx.fillStyle = '#DC2626';
-    ctx.fillText(
-      isEn ? `-- ${thrLabel} limit` : `-- порог ${thrLabel}`,
-      MARGIN_X + CONTENT_W - 20,
-      y + 34
-    );
+    ctx.fillText(limitLegend, rx, y + 34);
+
+    rx -= ctx.measureText(limitLegend).width + 22;
     ctx.fillStyle = '#4E88B8';
-    ctx.fillText(
-      isEn ? '● Diastolic (DIA)' : '● Нижнее (DIA)',
-      MARGIN_X + CONTENT_W - 210,
-      y + 34
-    );
+    ctx.fillText(diaLegend, rx, y + 34);
+
+    rx -= ctx.measureText(diaLegend).width + 22;
     ctx.fillStyle = '#838BCC';
-    ctx.fillText(
-      isEn ? '● Systolic (SYS)' : '● Верхнее (SYS)',
-      MARGIN_X + CONTENT_W - 395,
-      y + 34
-    );
+    ctx.fillText(sysLegend, rx, y + 34);
     ctx.textAlign = 'left';
 
     const plotLeft = MARGIN_X + 68;
@@ -1845,21 +1923,33 @@ function renderBloodPressureReportSection(params: {
     ctx.fillStyle = '#E5F0FA';
     ctx.fillRect(MARGIN_X, y, CONTENT_W, 42);
     ctx.fillStyle = '#232642';
-    ctx.font = '700 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    ctx.font = `700 18px ${PDF_FONT_FAMILY}`;
     ctx.fillText('#', MARGIN_X + 12, y + 27);
-    ctx.fillText(isEn ? 'Date & Time' : 'Дата и время', MARGIN_X + 54, y + 27);
-    ctx.fillText(isEn ? 'BP (mmHg)' : 'Давление', MARGIN_X + 265, y + 27);
-    ctx.fillText(isEn ? 'Pulse' : 'Пульс', MARGIN_X + 415, y + 27);
-    ctx.fillText(isEn ? 'Arm' : 'Рука', MARGIN_X + 515, y + 27);
-    ctx.fillText(isEn ? 'Category' : 'Оценка', MARGIN_X + 615, y + 27);
-    ctx.fillText(isEn ? 'Notes' : 'Заметка', MARGIN_X + 800, y + 27);
+    ctx.fillText(
+      isEn ? 'Date & Time' : isTh ? 'วันและเวลา' : 'Дата и время',
+      MARGIN_X + 54,
+      y + 27
+    );
+    ctx.fillText(
+      isEn ? 'BP (mmHg)' : isTh ? 'ความดัน' : 'Давление',
+      MARGIN_X + 265,
+      y + 27
+    );
+    ctx.fillText(isEn ? 'Pulse' : isTh ? 'ชีพจร' : 'Пульс', MARGIN_X + 415, y + 27);
+    ctx.fillText(isEn ? 'Arm' : isTh ? 'แขน' : 'Рука', MARGIN_X + 515, y + 27);
+    ctx.fillText(isEn ? 'Category' : isTh ? 'ระดับ' : 'Оценка', MARGIN_X + 615, y + 27);
+    ctx.fillText(isEn ? 'Notes' : isTh ? 'หมายเหตุ' : 'Заметка', MARGIN_X + 800, y + 27);
     cursor.y += 42;
   };
 
   ensureSpace(120);
   cursor.page.ctx.fillStyle = '#232642';
-  cursor.page.ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
-  cursor.page.ctx.fillText(isEn ? 'Measurement Log' : 'Таблица измерений', MARGIN_X, cursor.y + 24);
+  cursor.page.ctx.font = `700 24px ${PDF_FONT_FAMILY}`;
+  cursor.page.ctx.fillText(
+    isEn ? 'Measurement Log' : isTh ? 'ตารางบันทึกการวัด' : 'Таблица измерений',
+    MARGIN_X,
+    cursor.y + 24
+  );
   cursor.y += 38;
   drawTableHeader();
 
@@ -1870,16 +1960,20 @@ function renderBloodPressureReportSection(params: {
       entry.arm === 'left'
         ? isEn
           ? 'Left'
-          : 'Левая'
+          : isTh
+            ? 'ซ้าย'
+            : 'Левая'
         : entry.arm === 'right'
           ? isEn
             ? 'Right'
-            : 'Правая'
+            : isTh
+              ? 'ขวา'
+              : 'Правая'
           : '—';
     const noteText = entry.note?.trim() || '—';
-    cursor.page.ctx.font = '400 18px "Plus Jakarta Sans", system-ui, sans-serif';
+    cursor.page.ctx.font = `400 18px ${PDF_FONT_FAMILY}`;
     const noteLines = wrapCanvasText(cursor.page.ctx, noteText, CONTENT_W - 810);
-    const rowH = Math.max(44, 14 + noteLines.length * 24 + 8);
+    const rowH = Math.max(46, 14 + noteLines.length * 26 + 8);
 
     if (cursor.y + rowH > PAGE_H - MARGIN_BOTTOM) {
       newPage();
@@ -1901,33 +1995,33 @@ function renderBloodPressureReportSection(params: {
     ctx.stroke();
 
     ctx.fillStyle = '#5D6182';
-    ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(String(idx + 1), MARGIN_X + 12, y + 28);
+    ctx.font = `500 18px ${PDF_FONT_FAMILY}`;
+    ctx.fillText(String(idx + 1), MARGIN_X + 12, y + 29);
 
     ctx.fillStyle = '#232642';
-    ctx.fillText(formatBpDateTime(entry.measuredAt, lang, true), MARGIN_X + 54, y + 28);
+    ctx.fillText(formatBpDateTime(entry.measuredAt, lang, true), MARGIN_X + 54, y + 29);
 
     ctx.fillStyle = getPressureCategoryColor(cat);
-    ctx.font = '700 20px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(`${entry.systolic}/${entry.diastolic}`, MARGIN_X + 265, y + 28);
+    ctx.font = `700 20px ${PDF_FONT_FAMILY}`;
+    ctx.fillText(`${entry.systolic}/${entry.diastolic}`, MARGIN_X + 265, y + 29);
 
     ctx.fillStyle = '#232642';
-    ctx.font = '500 18px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(entry.pulse ? String(entry.pulse) : '—', MARGIN_X + 415, y + 28);
+    ctx.font = `500 18px ${PDF_FONT_FAMILY}`;
+    ctx.fillText(entry.pulse ? String(entry.pulse) : '—', MARGIN_X + 415, y + 29);
 
     ctx.fillStyle = '#5D6182';
-    ctx.fillText(armLabel, MARGIN_X + 515, y + 28);
+    ctx.fillText(armLabel, MARGIN_X + 515, y + 29);
 
     ctx.fillStyle = getPressureCategoryColor(cat);
-    ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
-    ctx.fillText(catLabel, MARGIN_X + 615, y + 28);
+    ctx.font = `600 17px ${PDF_FONT_FAMILY}`;
+    ctx.fillText(catLabel, MARGIN_X + 615, y + 29);
 
     ctx.fillStyle = '#5D6182';
-    ctx.font = '400 18px "Plus Jakarta Sans", system-ui, sans-serif';
-    let ny = y + 28;
+    ctx.font = `400 18px ${PDF_FONT_FAMILY}`;
+    let ny = y + 29;
     for (const line of noteLines) {
       ctx.fillText(line, MARGIN_X + 800, ny);
-      ny += 24;
+      ny += 26;
     }
 
     cursor.y += rowH;
@@ -1940,16 +2034,20 @@ function renderBloodPressureReportSection(params: {
 
     const cardGap = 16;
     const cardW = (CONTENT_W - cardGap) / 2;
-    const cardH = 104;
+    const cardH = 108;
     const rowsCount = Math.ceil(insights.length / 2);
     const firstRowNeeded = 52 + (rowsCount > 0 ? cardH + 14 : 0);
 
     ensureSpace(firstRowNeeded);
 
     cursor.page.ctx.fillStyle = '#232642';
-    cursor.page.ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
+    cursor.page.ctx.font = `700 24px ${PDF_FONT_FAMILY}`;
     cursor.page.ctx.fillText(
-      isEn ? 'Summary & Key Findings' : 'Выводы и пиковые показатели',
+      isEn
+        ? 'Summary & Key Findings'
+        : isTh
+          ? 'สรุปผลและค่าสำคัญ'
+          : 'Выводы и пиковые показатели',
       MARGIN_X,
       cursor.y + 24
     );
@@ -1973,8 +2071,8 @@ function renderBloodPressureReportSection(params: {
         ctx.stroke();
 
         ctx.fillStyle = '#5D6182';
-        ctx.font = '600 17px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(item.label, cx + 18, cy + 28);
+        ctx.font = `600 17px ${PDF_FONT_FAMILY}`;
+        ctx.fillText(item.label, cx + 18, cy + 29);
 
         ctx.fillStyle =
           item.tone === 'alert'
@@ -1982,13 +2080,13 @@ function renderBloodPressureReportSection(params: {
             : item.tone === 'accent'
               ? '#838BCC'
               : '#232642';
-        ctx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(item.value, cx + 18, cy + 62);
+        ctx.font = `700 26px ${PDF_FONT_FAMILY}`;
+        ctx.fillText(item.value, cx + 18, cy + 64);
 
         if (item.detail) {
           ctx.fillStyle = '#5D6182';
-          ctx.font = '500 16px "Plus Jakarta Sans", system-ui, sans-serif';
-          ctx.fillText(item.detail, cx + 18, cy + 88);
+          ctx.font = `500 16px ${PDF_FONT_FAMILY}`;
+          ctx.fillText(item.detail, cx + 18, cy + 91);
         }
       });
 
@@ -1996,14 +2094,18 @@ function renderBloodPressureReportSection(params: {
     }
 
     if (analytics.timeSlots.length > 0) {
-      const slotSectionH = 38 + 96;
+      const slotSectionH = 38 + 100;
       ensureSpace(slotSectionH + 12);
       const { ctx } = cursor.page;
 
       ctx.fillStyle = '#5D6182';
-      ctx.font = '700 19px "Plus Jakarta Sans", system-ui, sans-serif';
+      ctx.font = `700 19px ${PDF_FONT_FAMILY}`;
       ctx.fillText(
-        isEn ? 'Average by Time of Day' : 'Среднее по времени суток',
+        isEn
+          ? 'Average by Time of Day'
+          : isTh
+            ? 'ค่าเฉลี่ยตามช่วงเวลาของวัน'
+            : 'Среднее по времени суток',
         MARGIN_X,
         cursor.y + 22
       );
@@ -2012,7 +2114,7 @@ function renderBloodPressureReportSection(params: {
       const slots = analytics.timeSlots;
       const slotGap = 14;
       const slotW = (CONTENT_W - (slots.length - 1) * slotGap) / slots.length;
-      const slotH = 96;
+      const slotH = 100;
 
       slots.forEach((slot, sIdx) => {
         const sx = MARGIN_X + sIdx * (slotW + slotGap);
@@ -2027,23 +2129,25 @@ function renderBloodPressureReportSection(params: {
         ctx.stroke();
 
         ctx.fillStyle = '#5D6182';
-        ctx.font = '600 16px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.font = `600 16px ${PDF_FONT_FAMILY}`;
         ctx.fillText(
           `${getTimeSlotLabel(slot.id, lang)} · ${getTimeSlotHours(slot.id)}`,
           sx + 16,
-          sy + 26
+          sy + 27
         );
 
         ctx.fillStyle = '#232642';
-        ctx.font = '700 24px "Plus Jakarta Sans", system-ui, sans-serif';
-        ctx.fillText(`${slot.avgSys}/${slot.avgDia}`, sx + 16, sy + 58);
+        ctx.font = `700 24px ${PDF_FONT_FAMILY}`;
+        ctx.fillText(`${slot.avgSys}/${slot.avgDia}`, sx + 16, sy + 60);
 
         ctx.fillStyle = '#5D6182';
-        ctx.font = '500 15px "Plus Jakarta Sans", system-ui, sans-serif';
+        ctx.font = `500 15px ${PDF_FONT_FAMILY}`;
         const subText = isEn
           ? `max ${slot.maxSys}/${slot.maxDia} · ${slot.count}x`
-          : `макс. ${slot.maxSys}/${slot.maxDia} · ${slot.count} изм.`;
-        ctx.fillText(subText, sx + 16, sy + 82);
+          : isTh
+            ? `สูงสุด ${slot.maxSys}/${slot.maxDia} · ${slot.count} ครั้ง`
+            : `макс. ${slot.maxSys}/${slot.maxDia} · ${slot.count} изм.`;
+        ctx.fillText(subText, sx + 16, sy + 85);
       });
 
       cursor.y += slotH + 14;

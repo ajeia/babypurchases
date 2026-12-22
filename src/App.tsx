@@ -1309,9 +1309,38 @@ export default function App() {
   };
 
   // Todo handlers
+  const buildNextRecurringTodo = (completed: TodoItem): TodoItem => {
+    const recurrence = completed.recurrence!;
+    const nextDeadline = advanceDeadlineIso(completed.deadline, recurrence);
+    return {
+      ...completed,
+      id: createId('todo'),
+      done: false,
+      completedAt: undefined,
+      actualPrice: undefined,
+      actualCurrencyCode: undefined,
+      archived: undefined,
+      archivedAt: undefined,
+      deadline: nextDeadline,
+      createdAt: Date.now(),
+    };
+  };
+
+  const showRecurredToast = (completedTodo: TodoItem, nextTodo: TodoItem) => {
+    if (recurredTodoToastTimerRef.current) {
+      window.clearTimeout(recurredTodoToastTimerRef.current);
+    }
+    setCompletedTodoToast(null);
+    setRecurredTodoToast({ completedTodo, nextTodo });
+    recurredTodoToastTimerRef.current = window.setTimeout(() => {
+      setRecurredTodoToast(null);
+    }, 4500);
+  };
+
   const handleSaveTodo = async (
     draft: Omit<TodoItem, 'id' | 'createdAt'> & { id?: string; createdAt?: number }
   ) => {
+    const previous = draft.id ? todos.find((t) => t.id === draft.id) : undefined;
     const nextTodo: TodoItem = {
       ...draft,
       id: draft.id || createId('todo'),
@@ -1322,6 +1351,23 @@ export default function App() {
         ? draft.completedAt?.trim() || getLocalTodayIso()
         : undefined,
     };
+
+    const shouldSpawnNext =
+      Boolean(previous && !previous.done) &&
+      nextTodo.done &&
+      Boolean(nextTodo.recurrence && nextTodo.recurrence !== 'none');
+
+    if (shouldSpawnNext) {
+      const recurringNext = buildNextRecurringTodo(nextTodo);
+      await saveTodoItemsBatch([nextTodo, recurringNext]);
+      setTodos((prev) => [
+        recurringNext,
+        ...prev.map((t) => (t.id === nextTodo.id ? nextTodo : t)),
+      ]);
+      showRecurredToast(nextTodo, recurringNext);
+      return;
+    }
+
     await saveTodoItem(nextTodo);
     setTodos((prev) => {
       const exists = prev.some((t) => t.id === nextTodo.id);
@@ -1340,30 +1386,10 @@ export default function App() {
     };
 
     if (nextDone && target.recurrence && target.recurrence !== 'none') {
-      const nextDeadline = advanceDeadlineIso(target.deadline, target.recurrence);
-      const nextTodo: TodoItem = {
-        ...target,
-        id: createId('todo'),
-        done: false,
-        completedAt: undefined,
-        actualPrice: undefined,
-        actualCurrencyCode: undefined,
-        archived: undefined,
-        archivedAt: undefined,
-        deadline: nextDeadline,
-        createdAt: Date.now(),
-      };
+      const nextTodo = buildNextRecurringTodo(updated);
       await saveTodoItemsBatch([updated, nextTodo]);
       setTodos((prev) => [nextTodo, ...prev.map((t) => (t.id === id ? updated : t))]);
-
-      if (recurredTodoToastTimerRef.current) {
-        window.clearTimeout(recurredTodoToastTimerRef.current);
-      }
-      setCompletedTodoToast(null);
-      setRecurredTodoToast({ completedTodo: updated, nextTodo });
-      recurredTodoToastTimerRef.current = window.setTimeout(() => {
-        setRecurredTodoToast(null);
-      }, 4500);
+      showRecurredToast(updated, nextTodo);
       return;
     }
 
@@ -1710,6 +1736,39 @@ export default function App() {
         : [...prev, next];
       return updated.sort((a, b) => a.order - b.order);
     });
+  };
+
+  const handleReorderHospitalItems = async (
+    targetCountry: HospitalCountry,
+    orderedCountryItems: HospitalItem[]
+  ) => {
+    const sortedPrev = [...hospitalItems].sort((a, b) => a.order - b.order);
+    let cursor = 0;
+    const merged = sortedPrev.map((item) => {
+      if ((item.country ?? 'russia') === targetCountry && cursor < orderedCountryItems.length) {
+        return orderedCountryItems[cursor++];
+      }
+      return item;
+    });
+    while (cursor < orderedCountryItems.length) {
+      merged.push(orderedCountryItems[cursor++]);
+    }
+
+    const prevMap = new Map(hospitalItems.map((h) => [h.id, h]));
+    const changed: HospitalItem[] = [];
+    const normalized = merged.map((item, idx) => {
+      const nextItem = item.order === idx ? item : { ...item, order: idx };
+      const prev = prevMap.get(item.id);
+      if (!prev || prev.order !== nextItem.order || prev.category !== nextItem.category) {
+        changed.push(nextItem);
+      }
+      return nextItem;
+    });
+
+    setHospitalItems(normalized);
+    if (changed.length > 0) {
+      await saveHospitalItemsBatch(changed);
+    }
   };
 
   const handleDeleteHospitalItem = async (id: string) => {
@@ -2820,6 +2879,7 @@ export default function App() {
             onDeleteHospitalList={handleDeleteHospitalList}
             onToggleHospitalPacked={handleToggleHospitalPacked}
             onSaveHospitalItem={handleSaveHospitalItem}
+            onReorderHospitalItems={handleReorderHospitalItems}
             onDeleteHospitalItem={handleDeleteHospitalItem}
             onCopyHospitalToPlanned={handleCopyHospitalToPlanned}
             onAddHospitalList={handleAddHospitalList}
@@ -2929,6 +2989,7 @@ export default function App() {
             onDeleteList={handleDeleteHospitalList}
             onTogglePacked={handleToggleHospitalPacked}
             onSaveItem={handleSaveHospitalItem}
+            onReorderItems={handleReorderHospitalItems}
             onDeleteItem={handleDeleteHospitalItem}
             onCopyToPlanned={handleCopyHospitalToPlanned}
             onAddList={handleAddHospitalList}

@@ -480,7 +480,9 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
       const filename =
         pdfLang === 'en'
           ? `blood-pressure-${dateStrFile}.pdf`
-          : `davlenie-${dateStrFile}.pdf`;
+          : pdfLang === 'th'
+            ? `blood-pressure-th-${dateStrFile}.pdf`
+            : `davlenie-${dateStrFile}.pdf`;
 
       const res = await shareOrDownloadBinaryFile(filename, 'application/pdf', bytes);
       setPdfMessage(
@@ -1502,7 +1504,7 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
                 <span className="block text-xs font-semibold text-[#5D6182]">
                   Язык отчёта
                 </span>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-[#B8AEE3]/25 rounded-xl">
+                <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#B8AEE3]/25 rounded-xl">
                   <button
                     type="button"
                     onClick={() => setPdfLang('ru')}
@@ -1523,7 +1525,18 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
                         : 'text-[#5D6182] hover:text-[#232642]'
                     }`}
                   >
-                    English (для врача)
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPdfLang('th')}
+                    className={`min-h-[38px] px-2 rounded-lg text-xs font-semibold transition-colors ${
+                      pdfLang === 'th'
+                        ? 'bg-[#FEFDF9] text-[#232642] shadow-xs'
+                        : 'text-[#5D6182] hover:text-[#232642]'
+                    }`}
+                  >
+                    ไทย (TH)
                   </button>
                 </div>
               </div>
@@ -1597,7 +1610,13 @@ export const BloodPressureView: React.FC<BloodPressureViewProps> = ({
                   type="text"
                   value={pdfPatientName}
                   onChange={(e) => setPdfPatientName(e.target.value)}
-                  placeholder={pdfLang === 'en' ? 'Full name in Latin' : 'Имя или ФИО'}
+                  placeholder={
+                    pdfLang === 'en'
+                      ? 'Full name in Latin'
+                      : pdfLang === 'th'
+                        ? 'ชื่อผู้ป่วย / Full name'
+                        : 'Имя или ФИО'
+                  }
                   className="w-full min-h-[44px] px-3 rounded-xl bg-white border border-[#B8AEE3]/50 text-sm text-[#232642] placeholder:text-[#5D6182]/55 focus:outline-none focus:border-[#838BCC]"
                 />
               </div>

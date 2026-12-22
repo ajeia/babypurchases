@@ -1,6 +1,6 @@
 import { BloodPressureEntry } from '../types';
 
-export type PressureReportLang = 'ru' | 'en';
+export type PressureReportLang = 'ru' | 'en' | 'th';
 export type PressureCategory = 'low' | 'normal' | 'elevated' | 'high1' | 'high2';
 export type TimeSlotId = 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -138,6 +138,21 @@ export function getPressureCategoryLabel(
         return 'Normal';
     }
   }
+  if (lang === 'th') {
+    switch (cat) {
+      case 'high2':
+        return isCustom ? `>= ${t.sys}/${t.dia}` : 'สูง (ระยะ 2)';
+      case 'high1':
+        return 'สูง (ระยะ 1)';
+      case 'elevated':
+        return 'ค่อนข้างสูง';
+      case 'low':
+        return 'ต่ำ';
+      case 'normal':
+      default:
+        return 'ปกติ';
+    }
+  }
   switch (cat) {
     case 'high2':
       return isCustom ? `Выше ${t.sys}/${t.dia}` : 'Высокое (II)';
@@ -191,6 +206,18 @@ export function getTimeSlotLabel(
         return withRange ? 'Night (23:00–06:00)' : 'Night';
     }
   }
+  if (lang === 'th') {
+    switch (id) {
+      case 'morning':
+        return withRange ? 'เช้า (06:00–12:00)' : 'เช้า';
+      case 'afternoon':
+        return withRange ? 'กลางวัน (12:00–18:00)' : 'กลางวัน';
+      case 'evening':
+        return withRange ? 'เย็น (18:00–23:00)' : 'เย็น';
+      case 'night':
+        return withRange ? 'กลางคืน (23:00–06:00)' : 'กลางคืน';
+    }
+  }
   switch (id) {
     case 'morning':
       return withRange ? 'Утро (06:00–12:00)' : 'Утро';
@@ -229,7 +256,9 @@ export function parseLocalDateTimeInputs(dateStr: string, timeStr: string): numb
 
 export function formatBpDate(ts: number, lang: PressureReportLang = 'ru', withYear = true): string {
   try {
-    return new Date(ts).toLocaleDateString(lang === 'en' ? 'en-US' : 'ru-RU', {
+    const locale =
+      lang === 'en' ? 'en-US' : lang === 'th' ? 'th-TH-u-ca-gregory' : 'ru-RU';
+    return new Date(ts).toLocaleDateString(locale, {
       day: 'numeric',
       month: 'short',
       ...(withYear ? { year: 'numeric' } : {}),
@@ -519,6 +548,7 @@ export function buildPressureInsights(
 ): PressureInsightItem[] {
   if (analytics.count === 0) return [];
   const isEn = lang === 'en';
+  const isTh = lang === 'th';
   const t = analytics.threshold;
   const items: PressureInsightItem[] = [];
 
@@ -531,7 +561,7 @@ export function buildPressureInsights(
 
     items.push({
       id: 'peak',
-      label: isEn ? 'Maximum' : 'Максимум',
+      label: isEn ? 'Maximum' : isTh ? 'ค่าสูงสุด' : 'Максимум',
       value: `${peak.systolic}/${peak.diastolic}`,
       detail: `${peakDate}, ${peakTime} · ${slotLabel}`,
       tone: isHigh ? 'alert' : 'accent',
@@ -546,7 +576,7 @@ export function buildPressureInsights(
 
     items.push({
       id: 'min',
-      label: isEn ? 'Minimum' : 'Минимум',
+      label: isEn ? 'Minimum' : isTh ? 'ค่าต่ำสุด' : 'Минимум',
       value: `${low.systolic}/${low.diastolic}`,
       detail: `${lowDate}, ${lowTime} · ${slotLabel}`,
       tone: 'neutral',
@@ -569,13 +599,19 @@ export function buildPressureInsights(
         ? useAvg
           ? 'Peak day (avg)'
           : 'Peak day'
-        : useAvg
-          ? 'Пиковый день (ср.)'
-          : 'Пиковый день',
+        : isTh
+          ? useAvg
+            ? 'วันที่ค่าเฉลี่ยสูงสุด'
+            : 'วันที่ค่าสูงสุด'
+          : useAvg
+            ? 'Пиковый день (ср.)'
+            : 'Пиковый день',
       value: `${sysVal}/${diaVal}`,
       detail: isEn
         ? `${formatBpDate(peakDay.dateTs, 'en', false)} · ${peakDay.count}x`
-        : `${formatBpDate(peakDay.dateTs, 'ru', false)} · ${peakDay.count} изм.`,
+        : isTh
+          ? `${formatBpDate(peakDay.dateTs, 'th', false)} · ${peakDay.count} ครั้ง`
+          : `${formatBpDate(peakDay.dateTs, 'ru', false)} · ${peakDay.count} изм.`,
       tone: isHigh ? 'alert' : 'neutral',
     });
   }
@@ -585,11 +621,17 @@ export function buildPressureInsights(
     const isHigh = pt.avgSys >= t.sys || pt.avgDia >= t.dia;
     items.push({
       id: 'peak_time',
-      label: isEn ? 'Peak time of day' : 'Пиковое время',
+      label: isEn
+        ? 'Peak time of day'
+        : isTh
+          ? 'ช่วงเวลาที่สูงที่สุด'
+          : 'Пиковое время',
       value: `${getTimeSlotLabel(pt.id, lang)} · ${pt.avgSys}/${pt.avgDia}`,
       detail: isEn
         ? `max ${pt.maxSys}/${pt.maxDia} · ${pt.count}x`
-        : `макс. ${pt.maxSys}/${pt.maxDia} · ${pt.count} изм.`,
+        : isTh
+          ? `สูงสุด ${pt.maxSys}/${pt.maxDia} · ${pt.count} ครั้ง`
+          : `макс. ${pt.maxSys}/${pt.maxDia} · ${pt.count} изм.`,
       tone: isHigh ? 'alert' : 'accent',
     });
   }
@@ -599,17 +641,25 @@ export function buildPressureInsights(
 
   items.push({
     id: 'thresholds',
-    label: isEn ? `Above ${thrLabel}` : `Выше ${thrLabel}`,
+    label: isEn
+      ? `Above ${thrLabel}`
+      : isTh
+        ? `เกิน ${thrLabel}`
+        : `Выше ${thrLabel}`,
     value: isEn
       ? `${analytics.highThresholdCount} of ${analytics.count} (${pctHigh}%)`
-      : `${analytics.highThresholdCount} из ${analytics.count} (${pctHigh}%)`,
+      : isTh
+        ? `${analytics.highThresholdCount} จาก ${analytics.count} ครั้ง (${pctHigh}%)`
+        : `${analytics.highThresholdCount} из ${analytics.count} (${pctHigh}%)`,
     detail:
       analytics.highThresholdCount === 0
         ? analytics.lowCount > 0
           ? `< 90/60: ${analytics.lowCount}`
           : isEn
             ? `All < ${thrLabel}`
-            : `Все ниже ${thrLabel}`
+            : isTh
+              ? `ทั้งหมด < ${thrLabel}`
+              : `Все ниже ${thrLabel}`
         : analytics.lowCount > 0
           ? `< 90/60: ${analytics.lowCount}`
           : undefined,
@@ -619,13 +669,19 @@ export function buildPressureInsights(
   if (analytics.avgPulse !== null && analytics.minPulse !== null && analytics.maxPulse !== null) {
     items.push({
       id: 'pulse',
-      label: isEn ? 'Pulse (avg)' : 'Пульс (ср.)',
-      value: isEn ? `${analytics.avgPulse} bpm` : `${analytics.avgPulse} уд/мин`,
+      label: isEn ? 'Pulse (avg)' : isTh ? 'ชีพจร (เฉลี่ย)' : 'Пульс (ср.)',
+      value: isEn
+        ? `${analytics.avgPulse} bpm`
+        : isTh
+          ? `${analytics.avgPulse} ครั้ง/นาที`
+          : `${analytics.avgPulse} уд/мин`,
       detail:
         analytics.minPulse !== analytics.maxPulse
           ? isEn
             ? `min ${analytics.minPulse} · max ${analytics.maxPulse}`
-            : `мин. ${analytics.minPulse} · макс. ${analytics.maxPulse}`
+            : isTh
+              ? `ต่ำสุด ${analytics.minPulse} · สูงสุด ${analytics.maxPulse}`
+              : `мин. ${analytics.minPulse} · макс. ${analytics.maxPulse}`
           : undefined,
       tone: 'neutral',
     });

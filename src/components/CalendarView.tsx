@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   CalendarClock,
@@ -85,6 +85,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   const [color, setColor] = useState<CalendarEventColor>('iris');
   const [note, setNote] = useState('');
   const [pendingDelete, setPendingDelete] = useState<CalendarEvent | null>(null);
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useBackLayer(isSearchOpen, () => {
     setIsSearchOpen(false);
@@ -419,7 +420,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       )}
 
       {/* Calendar Month Grid Card */}
-      <div className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] p-3 sm:p-4 space-y-2.5">
+      <div
+        onTouchStart={(e) => {
+          const t = e.changedTouches[0];
+          if (t) {
+            swipeStartRef.current = { x: t.clientX, y: t.clientY };
+          }
+        }}
+        onTouchEnd={(e) => {
+          const start = swipeStartRef.current;
+          swipeStartRef.current = null;
+          const t = e.changedTouches[0];
+          if (!start || !t) return;
+          const dx = t.clientX - start.x;
+          const dy = t.clientY - start.y;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+            if (dx < 0) goToNextMonth();
+            else goToPrevMonth();
+          }
+        }}
+        className="rounded-2xl border border-[#B8AEE3]/50 bg-[#FEFDF9] p-3 sm:p-4 space-y-2.5 touch-pan-y select-none"
+      >
         {/* Month Header */}
         <div className="flex items-center justify-between gap-2">
           <button
@@ -692,15 +713,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   <span className="text-xs sm:text-sm font-medium text-[#232642] truncate flex-1">
                     {item.title}
                   </span>
-                  {item.time ? (
+                  {item.time && (
                     <span className="text-xs text-[#838BCC] font-semibold tabular-nums shrink-0">
                       {item.time}
                     </span>
-                  ) : item.isDeadline ? (
-                    <span className="text-[11px] text-amber-700 font-medium shrink-0">
-                      Дело
-                    </span>
-                  ) : null}
+                  )}
                 </button>
               );
             })}

@@ -10,7 +10,7 @@
     android:paddingEnd="12dp"
     android:paddingBottom="10dp">
 
-    <!-- Header: Month Year + Today badge -->
+    <!-- Header: Month Year + Today badge + Circular Prev/Next -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -21,11 +21,13 @@
             android:id="@+id/cal_month_year"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:layout_weight="1"
             android:ellipsize="end"
+            android:gravity="start|center_vertical"
             android:maxLines="1"
             android:text="Декабрь 2026"
-            android:textColor="#232642"
+            android:textColor="#FFFFFF"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -33,6 +35,7 @@
             android:id="@+id/cal_today_pill"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
             android:background="@drawable/widget_today_pill_bg"
             android:maxLines="1"
             android:paddingStart="8dp"
@@ -40,17 +43,49 @@
             android:paddingEnd="8dp"
             android:paddingBottom="3dp"
             android:text="Сегодня, 21 дек"
-            android:textColor="#838BCC"
-            android:textSize="11sp"
+            android:textColor="#E8FFFFFF"
+            android:textSize="10sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_prev_month"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_nav_circle_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="‹"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cal_next_month"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@drawable/widget_nav_circle_bg"
+            android:gravity="center"
+            android:includeFontPadding="false"
+            android:text="›"
+            android:textColor="#FFFFFF"
+            android:textSize="16sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <ImageView
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginTop="7dp"
+        android:layout_marginBottom="5dp"
+        android:background="#2EFFFFFF"
+        android:contentDescription="@null" />
 
     <!-- Weekday Names (Monday-first) -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:layout_marginBottom="2dp"
+        android:layout_marginBottom="3dp"
         android:orientation="horizontal">
 
         <TextView
@@ -58,8 +93,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Пн"
-            android:textColor="#5D6182"
+            android:text="ПН"
+            android:textColor="#B8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -68,8 +103,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Вт"
-            android:textColor="#5D6182"
+            android:text="ВТ"
+            android:textColor="#B8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -78,8 +113,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Ср"
-            android:textColor="#5D6182"
+            android:text="СР"
+            android:textColor="#B8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -88,8 +123,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Чт"
-            android:textColor="#5D6182"
+            android:text="ЧТ"
+            android:textColor="#B8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -98,8 +133,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Пт"
-            android:textColor="#5D6182"
+            android:text="ПТ"
+            android:textColor="#B8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -108,8 +143,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Сб"
-            android:textColor="#838BCC"
+            android:text="СБ"
+            android:textColor="#D4D8FF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -118,8 +153,8 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:gravity="center"
-            android:text="Вс"
-            android:textColor="#838BCC"
+            android:text="ВС"
+            android:textColor="#D4D8FF"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -139,32 +174,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_0" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_0" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_0" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_1" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_1" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_1" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_2" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_2" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_2" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_3" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_3" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_3" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_4" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_4" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_4" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_4" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_5" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_5" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_5" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_5" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_5" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_6" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_6" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_6" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_6" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_6" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -176,32 +211,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_7" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_7" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_7" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_7" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_7" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_8" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_8" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_8" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_8" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_8" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_9" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_9" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_9" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_9" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_9" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_10" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_10" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_10" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_10" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_10" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_11" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_11" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_11" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_11" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_11" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_12" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_12" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_12" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_12" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_12" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_13" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_13" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_13" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_13" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_13" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -213,32 +248,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_14" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_14" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_14" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_14" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_14" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_15" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_15" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_15" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_15" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_15" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_16" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_16" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_16" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_16" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_16" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_17" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_17" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_17" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_17" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_17" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_18" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_18" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_18" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_18" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_18" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_19" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_19" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_19" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_19" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_19" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_20" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_20" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_20" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_20" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_20" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -250,32 +285,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_21" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_21" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_21" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_21" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_21" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_22" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_22" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_22" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_22" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_22" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_23" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_23" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_23" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_23" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_23" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_24" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_24" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_24" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_24" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_24" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_25" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_25" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_25" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_25" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_25" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_26" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_26" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_26" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_26" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_26" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_27" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_27" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_27" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_27" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_27" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -287,32 +322,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_28" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_28" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_28" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_28" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_28" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_29" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_29" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_29" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_29" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_29" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_30" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_30" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_30" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_30" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_30" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_31" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_31" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_31" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_31" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_31" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_32" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_32" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_32" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_32" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_32" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_33" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_33" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_33" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_33" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_33" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_34" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_34" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_34" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_34" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_34" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -324,32 +359,32 @@
             android:layout_weight="1"
             android:orientation="horizontal">
             <LinearLayout android:id="@+id/cal_cell_35" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_35" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_35" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_35" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_35" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_36" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_36" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_36" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_36" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_36" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_37" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_37" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_37" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_37" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_37" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_38" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_38" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_38" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_38" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_38" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_39" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_39" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#232642" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_39" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_39" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#F5F6FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_39" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_40" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_40" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_40" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_40" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_40" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
             <LinearLayout android:id="@+id/cal_cell_41" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-                <TextView android:id="@+id/cal_day_41" android:layout_width="wrap_content" android:layout_height="wrap_content" android:includeFontPadding="false" android:textColor="#6B73B8" android:textSize="12sp" android:textStyle="bold" />
-                <ImageView android:id="@+id/cal_ev_dot_41" android:layout_width="5dp" android:layout_height="5dp" android:layout_marginTop="2dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
+                <TextView android:id="@+id/cal_day_41" android:layout_width="22dp" android:layout_height="22dp" android:gravity="center" android:includeFontPadding="false" android:textColor="#D4D8FF" android:textSize="12sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/cal_ev_dot_41" android:layout_width="4dp" android:layout_height="4dp" android:layout_marginTop="1dp" android:contentDescription="@null" android:src="@drawable/widget_dot" android:visibility="invisible" />
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>
@@ -359,7 +394,7 @@
         android:layout_height="1dp"
         android:layout_marginTop="4dp"
         android:layout_marginBottom="4dp"
-        android:background="#33B8AEE3"
+        android:background="#2EFFFFFF"
         android:contentDescription="@null" />
 
     <TextView
@@ -369,7 +404,7 @@
         android:ellipsize="end"
         android:maxLines="1"
         android:text="@string/widget_calendar_empty"
-        android:textColor="#5D6182"
+        android:textColor="#A8FFFFFF"
         android:textSize="11sp"
         android:visibility="gone" />
 
@@ -398,7 +433,7 @@
             android:layout_marginStart="5dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#5D6182"
+            android:textColor="#A8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -410,7 +445,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#232642"
+            android:textColor="#F5FFFFFF"
             android:textSize="11sp" />
 
         <TextView
@@ -419,7 +454,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:maxLines="1"
-            android:textColor="#838BCC"
+            android:textColor="#D4D8FF"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>
@@ -449,7 +484,7 @@
             android:layout_marginStart="5dp"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#5D6182"
+            android:textColor="#A8FFFFFF"
             android:textSize="10sp"
             android:textStyle="bold" />
 
@@ -461,7 +496,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#232642"
+            android:textColor="#F5FFFFFF"
             android:textSize="11sp" />
 
         <TextView
@@ -470,7 +505,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="5dp"
             android:maxLines="1"
-            android:textColor="#838BCC"
+            android:textColor="#D4D8FF"
             android:textSize="10sp"
             android:textStyle="bold" />
     </LinearLayout>

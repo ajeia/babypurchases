@@ -32,6 +32,37 @@ android {
     }
 }
 
+base {
+    archivesName.set("baby")
+}
+
+val apkOutputsDir = layout.buildDirectory.dir("outputs/apk")
+val debugApkDir = layout.buildDirectory.dir("outputs/apk/debug")
+val releaseApkDir = layout.buildDirectory.dir("outputs/apk/release")
+
+listOf(
+    "packageDebug" to debugApkDir,
+    "packageRelease" to releaseApkDir
+).forEach { (taskName, targetDirProvider) ->
+    tasks.matching { it.name == taskName }.configureEach {
+        doLast {
+            val dir = targetDirProvider.get().asFile
+            val rootOut = apkOutputsDir.get().asFile
+            val staleInnerBaby = dir.resolve("baby.apk")
+            if (staleInnerBaby.exists()) {
+                staleInnerBaby.delete()
+            }
+
+            val generatedApk = dir.listFiles()
+                ?.firstOrNull { it.isFile && it.extension == "apk" && it.name != "baby.apk" }
+            if (generatedApk != null) {
+                rootOut.mkdirs()
+                generatedApk.copyTo(rootOut.resolve("baby.apk"), overwrite = true)
+            }
+        }
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_17

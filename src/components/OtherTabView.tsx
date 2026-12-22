@@ -111,6 +111,10 @@ interface OtherTabViewProps {
   onSaveHospitalItem: (
     item: Omit<HospitalItem, 'id' | 'order'> & { id?: string; order?: number }
   ) => Promise<void>;
+  onReorderHospitalItems?: (
+    country: HospitalCountry,
+    orderedCountryItems: HospitalItem[]
+  ) => Promise<void>;
   onDeleteHospitalItem: (id: string) => Promise<void>;
   onCopyHospitalToPlanned: (item: HospitalItem) => Promise<PurchaseItem>;
   onAddHospitalList: (name: string) => Promise<HospitalListConfig | null>;
@@ -225,6 +229,7 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
   onDeleteHospitalList,
   onToggleHospitalPacked,
   onSaveHospitalItem,
+  onReorderHospitalItems,
   onDeleteHospitalItem,
   onCopyHospitalToPlanned,
   onAddHospitalList,
@@ -609,6 +614,7 @@ export const OtherTabView: React.FC<OtherTabViewProps> = ({
         onBack={() => onSelectTool('hub')}
         onTogglePacked={onToggleHospitalPacked}
         onSaveItem={onSaveHospitalItem}
+        onReorderItems={onReorderHospitalItems}
         onDeleteItem={onDeleteHospitalItem}
         onCopyToPlanned={onCopyHospitalToPlanned}
         onAddList={onAddHospitalList}

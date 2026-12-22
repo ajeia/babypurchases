@@ -13,6 +13,7 @@ import {
   EyeOff,
   FileText,
   FolderPlus,
+  GripVertical,
   Layers,
   Link2,
   ListPlus,
@@ -65,6 +66,10 @@ interface HospitalChecklistViewProps {
   onSaveItem: (
     item: Omit<HospitalItem, 'id' | 'order'> & { id?: string; order?: number }
   ) => Promise<void>;
+  onReorderItems?: (
+    country: HospitalCountry,
+    orderedCountryItems: HospitalItem[]
+  ) => Promise<void>;
   onDeleteItem: (id: string) => Promise<void>;
   onCopyToPlanned: (item: HospitalItem) => Promise<PurchaseItem>;
   onAddList: (name: string) => Promise<HospitalListConfig | null>;
@@ -101,6 +106,12 @@ interface HospitalRowProps {
   strikethroughPacked: boolean;
   linkedPurchases: PurchaseItem[];
   purchaseCategoryMap: Map<string, Category>;
+  rowRef?: (el: HTMLDivElement | null) => void;
+  isDragged?: boolean;
+  dragOffsetY?: number;
+  onStartReorderDrag?: (e: React.PointerEvent<HTMLButtonElement>, item: HospitalItem) => void;
+  onMoveReorderDrag?: (e: React.PointerEvent<HTMLButtonElement>) => void;
+  onEndReorderDrag?: (e: React.PointerEvent<HTMLButtonElement>, cancelled?: boolean) => void;
   onToggle: (id: string) => void;
   onEdit: (item: HospitalItem) => void;
   onRequestDelete: (item: HospitalItem) => void;
@@ -112,6 +123,12 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
   strikethroughPacked,
   linkedPurchases,
   purchaseCategoryMap,
+  rowRef,
+  isDragged = false,
+  dragOffsetY = 0,
+  onStartReorderDrag,
+  onMoveReorderDrag,
+  onEndReorderDrag,
   onToggle,
   onEdit,
   onRequestDelete,
@@ -129,6 +146,7 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
   const didSwipeRef = useRef(false);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDragged) return;
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     didSwipeRef.current = false;
     dragOffsetRef.current = 0;
@@ -136,6 +154,7 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (isDragged) return;
     if (!startRef.current.active) return;
     const dx = e.clientX - startRef.current.x;
     const dy = e.clientY - startRef.current.y;
@@ -201,8 +220,20 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
           : null;
 
   return (
-    <div className="relative overflow-hidden border-b border-[#B8AEE3]/30 last:border-b-0">
-      {dragOffset < 0 && (
+    <div
+      ref={rowRef}
+      style={
+        isDragged
+          ? { transform: `translateY(${dragOffsetY}px)` }
+          : undefined
+      }
+      className={
+        isDragged
+          ? 'relative z-30 overflow-visible rounded-xl bg-[#FEFDF9] shadow-lg ring-1 ring-[#838BCC]/55 opacity-95'
+          : 'relative overflow-hidden border-b border-[#B8AEE3]/30 last:border-b-0'
+      }
+    >
+      {dragOffset < 0 && !isDragged && (
         <div
           aria-hidden="true"
           className={`absolute inset-y-0 right-0 flex items-center justify-end gap-1.5 px-4 transition-colors ${
@@ -226,6 +257,7 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
         onPointerUp={finishSwipe}
         onPointerCancel={finishSwipe}
         onClick={() => {
+          if (isDragged) return;
           if (didSwipeRef.current) {
             didSwipeRef.current = false;
             return;
@@ -239,13 +271,14 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
           }
         }}
         style={{
-          transform: dragOffset !== 0 ? `translateX(${dragOffset}px)` : undefined,
-          transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+          transform: dragOffset !== 0 && !isDragged ? `translateX(${dragOffset}px)` : undefined,
+          transition:
+            isDragging || isDragged ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
           touchAction: 'pan-y',
         }}
         className={`relative flex items-center gap-2 px-2.5 py-1.5 min-h-[44px] bg-[#FEFDF9] hover:bg-[#FADCFE]/18 active:bg-[#FADCFE]/25 cursor-pointer select-none ${
-          status === 'not_needed' ? 'opacity-70' : ''
-        }`}
+          isDragged ? 'rounded-xl' : ''
+        } ${status === 'not_needed' ? 'opacity-70' : ''}`}
       >
         <button
           type="button"
@@ -342,6 +375,45 @@ const HospitalRow: React.FC<HospitalRowProps> = ({
             )}
           </button>
         )}
+
+        {onStartReorderDrag && (
+          <button
+            type="button"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              onStartReorderDrag(e, item);
+            }}
+            onPointerMove={(e) => {
+              if (isDragged && onMoveReorderDrag) {
+                e.stopPropagation();
+                onMoveReorderDrag(e);
+              }
+            }}
+            onPointerUp={(e) => {
+              if (isDragged && onEndReorderDrag) {
+                e.stopPropagation();
+                onEndReorderDrag(e, false);
+              }
+            }}
+            onPointerCancel={(e) => {
+              if (isDragged && onEndReorderDrag) {
+                e.stopPropagation();
+                onEndReorderDrag(e, true);
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            aria-label={`Перетащить: ${item.title}`}
+            title="Потяните, чтобы изменить порядок"
+            style={{ touchAction: 'none' }}
+            className={`min-h-[36px] min-w-[28px] -mr-1 flex items-center justify-center rounded-lg shrink-0 transition-colors ${
+              isDragged
+                ? 'text-[#838BCC] cursor-grabbing'
+                : 'text-[#8C90AB]/65 hover:text-[#838BCC] cursor-grab'
+            }`}
+          >
+            <GripVertical className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -365,6 +437,7 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
   onRegisterBackHandler,
   onTogglePacked,
   onSaveItem,
+  onReorderItems,
   onDeleteItem,
   onCopyToPlanned,
   onAddList,
@@ -433,6 +506,26 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
 
   // Delete confirmation modal
   const [pendingDelete, setPendingDelete] = useState<HospitalItem | null>(null);
+
+  // Drag-and-drop reorder state
+  const [dragState, setDragState] = useState<{
+    itemId: string;
+    sourceCategory: string;
+    offsetY: number;
+    targetCategory: string;
+    targetIndex: number;
+  } | null>(null);
+  const dragSessionRef = useRef<{
+    itemId: string;
+    sourceCategory: string;
+    startDocY: number;
+    lastClientY: number;
+    offsetY: number;
+    targetCategory: string;
+    targetIndex: number;
+  } | null>(null);
+  const sectionRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
 
   useEffect(() => {
     if (!visibleLists.some((l) => l.id === country) && visibleLists[0]) {
@@ -522,6 +615,227 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
       return totalInCat === 0 && !q && matchesSelected;
     });
   }, [countryItems, categories, search, selectedCategory, hidePacked]);
+
+  const computeDropTarget = (
+    clientY: number,
+    draggedId: string,
+    offsetY: number,
+    fallbackCategory: string
+  ): { targetCategory: string; targetIndex: number } => {
+    const expanded = groupedSections.filter(
+      ([cat]) => !collapsedSections[`${country}::${cat}`]
+    );
+    if (expanded.length === 0) {
+      return { targetCategory: fallbackCategory, targetIndex: 0 };
+    }
+
+    let chosenCat = expanded[0][0];
+    let chosenList = expanded[0][1];
+    let bestDist = Infinity;
+
+    for (const [cat, list] of expanded) {
+      const secEl = sectionRefs.current.get(cat);
+      if (!secEl) continue;
+      const rect = secEl.getBoundingClientRect();
+      const dist =
+        clientY < rect.top
+          ? rect.top - clientY
+          : clientY > rect.bottom
+            ? clientY - rect.bottom
+            : 0;
+      if (dist < bestDist) {
+        bestDist = dist;
+        chosenCat = cat;
+        chosenList = list;
+      }
+    }
+
+    let targetIndex = chosenList.length;
+    for (let i = 0; i < chosenList.length; i += 1) {
+      const rowEl = rowRefs.current.get(chosenList[i].id);
+      if (!rowEl) continue;
+      const rect = rowEl.getBoundingClientRect();
+      const baseTop = chosenList[i].id === draggedId ? rect.top - offsetY : rect.top;
+      const midY = baseTop + rect.height / 2;
+      if (clientY < midY) {
+        targetIndex = i;
+        break;
+      }
+    }
+
+    return { targetCategory: chosenCat, targetIndex };
+  };
+
+  useEffect(() => {
+    if (!dragState) return;
+    let rafId = 0;
+    const step = () => {
+      const session = dragSessionRef.current;
+      if (!session) return;
+      const cy = session.lastClientY;
+      const edge = 76;
+      let delta = 0;
+      if (cy < edge) {
+        delta = -Math.max(2, Math.ceil(((edge - cy) / edge) * 14));
+      } else if (cy > window.innerHeight - edge) {
+        delta = Math.max(2, Math.ceil(((cy - (window.innerHeight - edge)) / edge) * 14));
+      }
+      if (delta !== 0) {
+        window.scrollBy(0, delta);
+        const nextOffsetY = cy + window.scrollY - session.startDocY;
+        session.offsetY = nextOffsetY;
+        const nextTarget = computeDropTarget(
+          cy,
+          session.itemId,
+          nextOffsetY,
+          session.sourceCategory
+        );
+        session.targetCategory = nextTarget.targetCategory;
+        session.targetIndex = nextTarget.targetIndex;
+        setDragState({
+          itemId: session.itemId,
+          sourceCategory: session.sourceCategory,
+          offsetY: nextOffsetY,
+          targetCategory: nextTarget.targetCategory,
+          targetIndex: nextTarget.targetIndex,
+        });
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+    rafId = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(rafId);
+  });
+
+  const handleStartReorderDrag = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    item: HospitalItem
+  ) => {
+    if (!onReorderItems) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if unsupported
+    }
+
+    const sectionList =
+      groupedSections.find(([cat]) => cat === item.category)?.[1] ?? [];
+    const initialIdx = Math.max(
+      0,
+      sectionList.findIndex((x) => x.id === item.id)
+    );
+    const startDocY = e.clientY + window.scrollY;
+    const session = {
+      itemId: item.id,
+      sourceCategory: item.category,
+      startDocY,
+      lastClientY: e.clientY,
+      offsetY: 0,
+      targetCategory: item.category,
+      targetIndex: initialIdx,
+    };
+    dragSessionRef.current = session;
+    setDragState({
+      itemId: session.itemId,
+      sourceCategory: session.sourceCategory,
+      offsetY: 0,
+      targetCategory: session.targetCategory,
+      targetIndex: session.targetIndex,
+    });
+  };
+
+  const handleMoveReorderDrag = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const session = dragSessionRef.current;
+    if (!session) return;
+    const nextOffsetY = e.clientY + window.scrollY - session.startDocY;
+    session.lastClientY = e.clientY;
+    session.offsetY = nextOffsetY;
+    const nextTarget = computeDropTarget(
+      e.clientY,
+      session.itemId,
+      nextOffsetY,
+      session.sourceCategory
+    );
+    session.targetCategory = nextTarget.targetCategory;
+    session.targetIndex = nextTarget.targetIndex;
+    setDragState({
+      itemId: session.itemId,
+      sourceCategory: session.sourceCategory,
+      offsetY: nextOffsetY,
+      targetCategory: nextTarget.targetCategory,
+      targetIndex: nextTarget.targetIndex,
+    });
+  };
+
+  const handleEndReorderDrag = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    cancelled = false
+  ) => {
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore if unsupported
+    }
+    const session = dragSessionRef.current;
+    dragSessionRef.current = null;
+    setDragState(null);
+    if (cancelled || !session || !onReorderItems) return;
+
+    const sortedCountry = [...countryItems].sort((a, b) => a.order - b.order);
+    const draggedItem = sortedCountry.find((it) => it.id === session.itemId);
+    if (!draggedItem) return;
+
+    const targetList =
+      groupedSections.find(([cat]) => cat === session.targetCategory)?.[1] ?? [];
+    const currentIdxInTarget = targetList.findIndex((it) => it.id === draggedItem.id);
+    if (
+      session.targetCategory === draggedItem.category &&
+      currentIdxInTarget >= 0 &&
+      (session.targetIndex === currentIdxInTarget ||
+        session.targetIndex === currentIdxInTarget + 1)
+    ) {
+      return;
+    }
+
+    const remaining = sortedCountry.filter((it) => it.id !== draggedItem.id);
+    const updatedDragged: HospitalItem =
+      session.targetCategory !== draggedItem.category
+        ? { ...draggedItem, category: session.targetCategory }
+        : draggedItem;
+
+    let insertAt = remaining.length;
+    const anchorItem =
+      session.targetIndex < targetList.length ? targetList[session.targetIndex] : null;
+    if (anchorItem && anchorItem.id !== draggedItem.id) {
+      const pos = remaining.findIndex((it) => it.id === anchorItem.id);
+      if (pos >= 0) insertAt = pos;
+    } else if (session.targetIndex > 0) {
+      for (let i = Math.min(session.targetIndex - 1, targetList.length - 1); i >= 0; i -= 1) {
+        const candidate = targetList[i];
+        if (candidate && candidate.id !== draggedItem.id) {
+          const pos = remaining.findIndex((it) => it.id === candidate.id);
+          if (pos >= 0) {
+            insertAt = pos + 1;
+            break;
+          }
+        }
+      }
+    } else if (targetList.length > 0) {
+      const firstOther = targetList.find((it) => it.id !== draggedItem.id);
+      if (firstOther) {
+        const pos = remaining.findIndex((it) => it.id === firstOther.id);
+        if (pos >= 0) insertAt = pos;
+      }
+    }
+
+    const nextOrdered = [
+      ...remaining.slice(0, insertAt),
+      updatedDragged,
+      ...remaining.slice(insertAt),
+    ];
+    void onReorderItems(country, nextOrdered);
+  };
 
   const filteredPurchasesForPicker = useMemo(() => {
     const q = purchasePickerSearch.trim().toLowerCase();
@@ -1102,10 +1416,20 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
               {groupedSections.map(([categoryName, list]) => {
                 const sectionDone = list.filter((i) => getHospitalStatus(i) === 'packed').length;
                 const isCollapsed = Boolean(collapsedSections[`${country}::${categoryName}`]);
+                const isDragSourceSection = dragState?.sourceCategory === categoryName;
+                const isDropTargetSection = dragState?.targetCategory === categoryName;
                 return (
                   <section
                     key={categoryName}
-                    className="rounded-2xl border border-[#B8AEE3]/40 bg-[#FEFDF9] overflow-hidden"
+                    ref={(el) => {
+                      if (el) sectionRefs.current.set(categoryName, el);
+                      else sectionRefs.current.delete(categoryName);
+                    }}
+                    className={`rounded-2xl border bg-[#FEFDF9] ${
+                      dragState ? 'overflow-visible' : 'overflow-hidden'
+                    } ${isDragSourceSection ? 'relative z-20' : ''} ${
+                      isDropTargetSection ? 'border-[#838BCC]' : 'border-[#B8AEE3]/40'
+                    }`}
                   >
                     <div
                       role="button"
@@ -1117,8 +1441,8 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
                           toggleSectionCollapse(categoryName);
                         }
                       }}
-                      className={`px-3 py-1.5 bg-[#A4C6E9]/38 flex items-center justify-between gap-2 cursor-pointer select-none ${
-                        !isCollapsed ? 'border-b border-[#A4C6E9]/55' : ''
+                      className={`px-3 py-1.5 bg-[#A4C6E9]/38 flex items-center justify-between gap-2 cursor-pointer select-none rounded-t-2xl ${
+                        isCollapsed ? 'rounded-b-2xl' : 'border-b border-[#A4C6E9]/55'
                       }`}
                     >
                       <div className="flex items-center gap-1.5 min-w-0 flex-1">
@@ -1176,38 +1500,78 @@ export const HospitalChecklistView: React.FC<HospitalChecklistViewProps> = ({
                     {!isCollapsed && (
                       <div>
                         {list.length === 0 ? (
-                          <div className="px-3.5 py-3 flex items-center justify-between gap-2 text-xs text-[#5D6182]">
-                            <span>В разделе пока нет пунктов</span>
-                            <button
-                              type="button"
-                              onClick={() => openEditor(null, categoryName)}
-                              className="min-h-[34px] px-2.5 rounded-lg bg-[#A4C6E9]/45 hover:bg-[#A4C6E9]/70 text-[#232642] font-semibold inline-flex items-center gap-1 shrink-0"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Добавить</span>
-                            </button>
+                          <div>
+                            {isDropTargetSection && dragState?.targetIndex === 0 && (
+                              <div className="h-0.5 bg-[#838BCC] relative z-40 pointer-events-none mx-2 rounded-full">
+                                <span className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-[#838BCC]" />
+                              </div>
+                            )}
+                            <div className="px-3.5 py-3 flex items-center justify-between gap-2 text-xs text-[#5D6182]">
+                              <span>В разделе пока нет пунктов</span>
+                              <button
+                                type="button"
+                                onClick={() => openEditor(null, categoryName)}
+                                className="min-h-[34px] px-2.5 rounded-lg bg-[#A4C6E9]/45 hover:bg-[#A4C6E9]/70 text-[#232642] font-semibold inline-flex items-center gap-1 shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                                <span>Добавить</span>
+                              </button>
+                            </div>
                           </div>
                         ) : (
-                          list.map((item) => {
-                            const linkedPurchases = (item.linkedPurchaseIds || [])
-                              .map((id) => purchaseMap.get(id))
-                              .filter((p): p is PurchaseItem => Boolean(p));
-                            return (
-                              <HospitalRow
-                                key={item.id}
-                                item={item}
-                                strikethroughPacked={strikethroughPacked}
-                                linkedPurchases={linkedPurchases}
-                                purchaseCategoryMap={purchaseCategoryMap}
-                                onToggle={onTogglePacked}
-                                onEdit={(it) => openEditor(it)}
-                                onRequestDelete={setPendingDelete}
-                                onOpenLinkedPurchases={(listOfPurchases) =>
-                                  setLinkedPurchasePopup({ list: listOfPurchases, index: 0 })
-                                }
-                              />
-                            );
-                          })
+                          <>
+                            {list.map((item, idx) => {
+                              const linkedPurchases = (item.linkedPurchaseIds || [])
+                                .map((id) => purchaseMap.get(id))
+                                .filter((p): p is PurchaseItem => Boolean(p));
+                              const showLineBefore =
+                                isDropTargetSection &&
+                                dragState?.targetIndex === idx &&
+                                dragState.itemId !== item.id &&
+                                list[idx - 1]?.id !== dragState.itemId;
+                              return (
+                                <React.Fragment key={item.id}>
+                                  {showLineBefore && (
+                                    <div className="h-0.5 bg-[#838BCC] relative z-40 pointer-events-none mx-2 rounded-full">
+                                      <span className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-[#838BCC]" />
+                                    </div>
+                                  )}
+                                  <HospitalRow
+                                    item={item}
+                                    strikethroughPacked={strikethroughPacked}
+                                    linkedPurchases={linkedPurchases}
+                                    purchaseCategoryMap={purchaseCategoryMap}
+                                    rowRef={(el) => {
+                                      if (el) rowRefs.current.set(item.id, el);
+                                      else rowRefs.current.delete(item.id);
+                                    }}
+                                    isDragged={dragState?.itemId === item.id}
+                                    dragOffsetY={
+                                      dragState?.itemId === item.id ? dragState.offsetY : 0
+                                    }
+                                    onStartReorderDrag={
+                                      onReorderItems ? handleStartReorderDrag : undefined
+                                    }
+                                    onMoveReorderDrag={handleMoveReorderDrag}
+                                    onEndReorderDrag={handleEndReorderDrag}
+                                    onToggle={onTogglePacked}
+                                    onEdit={(it) => openEditor(it)}
+                                    onRequestDelete={setPendingDelete}
+                                    onOpenLinkedPurchases={(listOfPurchases) =>
+                                      setLinkedPurchasePopup({ list: listOfPurchases, index: 0 })
+                                    }
+                                  />
+                                </React.Fragment>
+                              );
+                            })}
+                            {isDropTargetSection &&
+                              dragState?.targetIndex === list.length &&
+                              list[list.length - 1]?.id !== dragState.itemId && (
+                                <div className="h-0.5 bg-[#838BCC] relative z-40 pointer-events-none mx-2 rounded-full">
+                                  <span className="absolute -left-1 -top-[3px] w-2 h-2 rounded-full bg-[#838BCC]" />
+                                </div>
+                              )}
+                          </>
                         )}
                       </div>
                     )}

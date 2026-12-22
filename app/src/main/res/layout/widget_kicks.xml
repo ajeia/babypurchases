@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:maxLines="1"
                 android:text="@string/widget_kicks_title"
-                android:textColor="#5D6182"
+                android:textColor="#B8FFFFFF"
                 android:textSize="11sp"
                 android:textStyle="bold" />
 
@@ -44,7 +44,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="0 сегодня"
-                android:textColor="#232642"
+                android:textColor="#FFFFFF"
                 android:textSize="15sp"
                 android:textStyle="bold" />
         </LinearLayout>
@@ -57,7 +57,7 @@
             android:ellipsize="end"
             android:maxLines="1"
             android:text="@string/widget_kicks_tap_hint"
-            android:textColor="#5D6182"
+            android:textColor="#A8FFFFFF"
             android:textSize="10sp" />
     </LinearLayout>
 
@@ -77,7 +77,7 @@
             android:paddingStart="7dp"
             android:paddingEnd="7dp"
             android:text="@string/widget_kicks_act"
-            android:textColor="#5D6182"
+            android:textColor="#DEFFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -92,7 +92,7 @@
             android:paddingStart="7dp"
             android:paddingEnd="7dp"
             android:text="@string/widget_kicks_mod"
-            android:textColor="#5D6182"
+            android:textColor="#DEFFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -107,7 +107,7 @@
             android:paddingStart="7dp"
             android:paddingEnd="7dp"
             android:text="@string/widget_kicks_single"
-            android:textColor="#5D6182"
+            android:textColor="#DEFFFFFF"
             android:textSize="11sp"
             android:textStyle="bold" />
 
@@ -120,7 +120,7 @@
             android:contentDescription="@string/widget_kicks_add_cd"
             android:gravity="center"
             android:text="+"
-            android:textColor="#FEFDF9"
+            android:textColor="#FFFFFF"
             android:textSize="22sp"
             android:textStyle="bold" />
     </LinearLayout>

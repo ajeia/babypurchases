@@ -121,12 +121,12 @@ export function syncCalendarWidgetSnapshot(
   const todayIso = getLocalTodayIso();
   const upcoming = getUpcomingCalendarAgenda(events, todos, todayIso, 45).slice(0, 16);
 
-  // Pre-compute busy day colors for current month + next month (plus leading/trailing week overflow)
+  // Pre-compute busy day colors across -6..+12 months so month paging in the widget displays event dots
   const dayDots: Record<string, string[]> = {};
   const todayParts = parseIsoDateParts(todayIso);
   if (todayParts) {
-    const rangeStart = new Date(todayParts.year, todayParts.monthIndex, -6);
-    const rangeEnd = new Date(todayParts.year, todayParts.monthIndex + 2, 7);
+    const rangeStart = new Date(todayParts.year, todayParts.monthIndex - 6, -6);
+    const rangeEnd = new Date(todayParts.year, todayParts.monthIndex + 13, 7);
     for (
       const dt = new Date(rangeStart);
       dt <= rangeEnd;

@@ -36,6 +36,8 @@ object WidgetStore {
     private const val KEY_KICKS_SELECTED_INTENSITY = "kicks_selected_intensity"
     private const val KEY_KICKS_PENDING_JSON = "kicks_pending_json"
     private const val KEY_CALENDAR_PAYLOAD_JSON = "calendar_agenda_json"
+    private const val KEY_CALENDAR_MONTH_OFFSET = "calendar_month_offset"
+    private const val KEY_CALENDAR_OFFSET_BASE_MONTH = "calendar_offset_base_month"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -244,5 +246,44 @@ object WidgetStore {
         }
 
         return list
+    }
+
+    private fun currentYearMonthKey(): String {
+        val sdf = SimpleDateFormat("yyyy-MM", Locale.US)
+        return sdf.format(Date(System.currentTimeMillis()))
+    }
+
+    @Synchronized
+    fun getCalendarMonthOffset(context: Context): Int {
+        val p = prefs(context)
+        val currentMonthKey = currentYearMonthKey()
+        val storedMonthKey = p.getString(KEY_CALENDAR_OFFSET_BASE_MONTH, "") ?: ""
+        if (storedMonthKey != currentMonthKey) {
+            p.edit()
+                .putString(KEY_CALENDAR_OFFSET_BASE_MONTH, currentMonthKey)
+                .putInt(KEY_CALENDAR_MONTH_OFFSET, 0)
+                .apply()
+            return 0
+        }
+        return p.getInt(KEY_CALENDAR_MONTH_OFFSET, 0).coerceIn(-24, 36)
+    }
+
+    @Synchronized
+    fun shiftCalendarMonthOffset(context: Context, delta: Int): Int {
+        val current = getCalendarMonthOffset(context)
+        val next = (current + delta).coerceIn(-24, 36)
+        prefs(context).edit()
+            .putString(KEY_CALENDAR_OFFSET_BASE_MONTH, currentYearMonthKey())
+            .putInt(KEY_CALENDAR_MONTH_OFFSET, next)
+            .apply()
+        return next
+    }
+
+    @Synchronized
+    fun resetCalendarMonthOffset(context: Context) {
+        prefs(context).edit()
+            .putString(KEY_CALENDAR_OFFSET_BASE_MONTH, currentYearMonthKey())
+            .putInt(KEY_CALENDAR_MONTH_OFFSET, 0)
+            .apply()
     }
 }

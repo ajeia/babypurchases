@@ -70,7 +70,7 @@ class KicksWidgetProvider : AppWidgetProvider() {
             )
             views.setTextColor(
                 viewId,
-                if (selected) 0xFF838BCC.toInt() else 0xFF5D6182.toInt()
+                if (selected) 0xFFFFFFFF.toInt() else 0xDEFFFFFF.toInt()
             )
         }
 

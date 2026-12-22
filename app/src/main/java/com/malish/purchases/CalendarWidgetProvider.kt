@@ -28,6 +28,18 @@ class CalendarWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            ACTION_PREV_MONTH -> {
+                WidgetStore.shiftCalendarMonthOffset(context, -1)
+                updateAllWidgets(context)
+            }
+            ACTION_NEXT_MONTH -> {
+                WidgetStore.shiftCalendarMonthOffset(context, 1)
+                updateAllWidgets(context)
+            }
+            ACTION_TODAY -> {
+                WidgetStore.resetCalendarMonthOffset(context)
+                updateAllWidgets(context)
+            }
             Intent.ACTION_DATE_CHANGED,
             Intent.ACTION_TIME_CHANGED,
             Intent.ACTION_TIMEZONE_CHANGED -> {
@@ -37,6 +49,10 @@ class CalendarWidgetProvider : AppWidgetProvider() {
     }
 
     companion object {
+        private const val ACTION_PREV_MONTH = "com.malish.purchases.CAL_PREV_MONTH"
+        private const val ACTION_NEXT_MONTH = "com.malish.purchases.CAL_NEXT_MONTH"
+        private const val ACTION_TODAY = "com.malish.purchases.CAL_TODAY"
+
         private val MONTHS_RU = arrayOf(
             "Январь",
             "Февраль",
@@ -74,15 +90,6 @@ class CalendarWidgetProvider : AppWidgetProvider() {
             R.id.cal_week_3,
             R.id.cal_week_4,
             R.id.cal_week_5
-        )
-
-        private val CELL_IDS = intArrayOf(
-            R.id.cal_cell_0, R.id.cal_cell_1, R.id.cal_cell_2, R.id.cal_cell_3, R.id.cal_cell_4, R.id.cal_cell_5, R.id.cal_cell_6,
-            R.id.cal_cell_7, R.id.cal_cell_8, R.id.cal_cell_9, R.id.cal_cell_10, R.id.cal_cell_11, R.id.cal_cell_12, R.id.cal_cell_13,
-            R.id.cal_cell_14, R.id.cal_cell_15, R.id.cal_cell_16, R.id.cal_cell_17, R.id.cal_cell_18, R.id.cal_cell_19, R.id.cal_cell_20,
-            R.id.cal_cell_21, R.id.cal_cell_22, R.id.cal_cell_23, R.id.cal_cell_24, R.id.cal_cell_25, R.id.cal_cell_26, R.id.cal_cell_27,
-            R.id.cal_cell_28, R.id.cal_cell_29, R.id.cal_cell_30, R.id.cal_cell_31, R.id.cal_cell_32, R.id.cal_cell_33, R.id.cal_cell_34,
-            R.id.cal_cell_35, R.id.cal_cell_36, R.id.cal_cell_37, R.id.cal_cell_38, R.id.cal_cell_39, R.id.cal_cell_40, R.id.cal_cell_41
         )
 
         private val DAY_IDS = intArrayOf(
@@ -154,11 +161,18 @@ class CalendarWidgetProvider : AppWidgetProvider() {
         ) {
             val views = RemoteViews(context.packageName, R.layout.widget_calendar)
             val now = Calendar.getInstance()
-            val currentYear = now.get(Calendar.YEAR)
             val currentMonth = now.get(Calendar.MONTH).coerceIn(0, 11)
             val currentDay = now.get(Calendar.DAY_OF_MONTH)
 
-            views.setTextViewText(R.id.cal_month_year, "${MONTHS_RU[currentMonth]} $currentYear")
+            val monthOffset = WidgetStore.getCalendarMonthOffset(context)
+            val firstOfMonth = Calendar.getInstance().apply {
+                set(Calendar.DAY_OF_MONTH, 1)
+                add(Calendar.MONTH, monthOffset)
+            }
+            val displayYear = firstOfMonth.get(Calendar.YEAR)
+            val displayMonth = firstOfMonth.get(Calendar.MONTH).coerceIn(0, 11)
+
+            views.setTextViewText(R.id.cal_month_year, "${MONTHS_RU[displayMonth]} $displayYear")
             views.setTextViewText(
                 R.id.cal_today_pill,
                 "Сегодня, $currentDay ${SHORT_MONTHS_RU[currentMonth]}"
@@ -168,11 +182,6 @@ class CalendarWidgetProvider : AppWidgetProvider() {
             val tomorrowIso = WidgetStore.tomorrowIso()
             val dayDots = WidgetStore.getCalendarDayDots(context)
 
-            val firstOfMonth = Calendar.getInstance().apply {
-                set(Calendar.YEAR, currentYear)
-                set(Calendar.MONTH, currentMonth)
-                set(Calendar.DAY_OF_MONTH, 1)
-            }
             val startOffset = (firstOfMonth.get(Calendar.DAY_OF_WEEK) + 5) % 7
             val daysInMonth = firstOfMonth.getActualMaximum(Calendar.DAY_OF_MONTH)
             val weekCount = if (startOffset + daysInMonth > 35) 6 else 5
@@ -192,8 +201,8 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                     val idx = w * 7 + c
                     val cellIso = WidgetStore.formatIsoDate(cellCal)
                     val inMonth =
-                        cellCal.get(Calendar.MONTH) == currentMonth &&
-                            cellCal.get(Calendar.YEAR) == currentYear
+                        cellCal.get(Calendar.MONTH) == displayMonth &&
+                            cellCal.get(Calendar.YEAR) == displayYear
                     val isToday = cellIso == todayIso
                     val isWeekend = c >= 5
 
@@ -202,16 +211,16 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                         cellCal.get(Calendar.DAY_OF_MONTH).toString()
                     )
                     views.setInt(
-                        CELL_IDS[idx],
+                        DAY_IDS[idx],
                         "setBackgroundResource",
                         if (isToday) R.drawable.widget_cal_today_bg else 0
                     )
 
                     val textColor = when {
-                        isToday -> 0xFF232642.toInt()
-                        inMonth && isWeekend -> 0xFF6B73B8.toInt()
-                        inMonth -> 0xFF232642.toInt()
-                        else -> 0xFFAEB2C9.toInt()
+                        isToday -> 0xFFFFFFFF.toInt()
+                        inMonth && isWeekend -> 0xFFD4D8FF.toInt()
+                        inMonth -> 0xFFF5F6FF.toInt()
+                        else -> 0x52FFFFFF
                     }
                     views.setTextColor(DAY_IDS[idx], textColor)
 
@@ -245,15 +254,39 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                             formatShortAgendaDate(item.date, todayIso, tomorrowIso)
                         )
                         views.setTextViewText(TITLE_IDS[i], item.title)
-                        views.setTextViewText(
-                            TIME_IDS[i],
-                            if (item.time.isNotEmpty()) item.time else if (item.isDeadline) "дело" else ""
-                        )
+                        if (item.time.isNotEmpty()) {
+                            views.setViewVisibility(TIME_IDS[i], View.VISIBLE)
+                            views.setTextViewText(TIME_IDS[i], item.time)
+                        } else {
+                            views.setViewVisibility(TIME_IDS[i], View.GONE)
+                        }
                     } else {
                         views.setViewVisibility(ROW_IDS[i], View.GONE)
                     }
                 }
             }
+
+            val prevIntent = Intent(context, CalendarWidgetProvider::class.java).apply {
+                action = ACTION_PREV_MONTH
+            }
+            val prevPending = PendingIntent.getBroadcast(
+                context,
+                2010,
+                prevIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.cal_prev_month, prevPending)
+
+            val nextIntent = Intent(context, CalendarWidgetProvider::class.java).apply {
+                action = ACTION_NEXT_MONTH
+            }
+            val nextPending = PendingIntent.getBroadcast(
+                context,
+                2011,
+                nextIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.cal_next_month, nextPending)
 
             val openIntent = Intent(context, MainActivity::class.java).apply {
                 putExtra(MainActivity.EXTRA_OPEN_TAB, "calendar")
@@ -268,6 +301,21 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             views.setOnClickPendingIntent(R.id.widget_calendar_root, openPendingIntent)
+
+            if (monthOffset != 0) {
+                val todayIntent = Intent(context, CalendarWidgetProvider::class.java).apply {
+                    action = ACTION_TODAY
+                }
+                val todayPending = PendingIntent.getBroadcast(
+                    context,
+                    2012,
+                    todayIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                views.setOnClickPendingIntent(R.id.cal_today_pill, todayPending)
+            } else {
+                views.setOnClickPendingIntent(R.id.cal_today_pill, openPendingIntent)
+            }
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
